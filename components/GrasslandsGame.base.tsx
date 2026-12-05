@@ -691,8 +691,11 @@ export default function GrasslandsGame() {
 
   useEffect(() => {
     const storageKey = "grasslands-player-id";
-    let playerId = window.localStorage.getItem(storageKey);
-    if (!playerId) { playerId = `player_${crypto.randomUUID().replaceAll("-", "")}`; window.localStorage.setItem(storageKey, playerId); }
+    let persistentPlayerId = window.localStorage.getItem(storageKey);
+    if (!persistentPlayerId) { persistentPlayerId = `player_${crypto.randomUUID().replaceAll("-", "")}`; window.localStorage.setItem(storageKey, persistentPlayerId); }
+    const presenceKey = "grasslands-presence-id";
+    let playerId = window.sessionStorage.getItem(presenceKey);
+    if (!playerId) { playerId = `${persistentPlayerId}_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`; window.sessionStorage.setItem(presenceKey, playerId); }
     let stopped = false, sending = false;
     const syncPlayers = async () => {
       if (sending || stopped) return; sending = true;
