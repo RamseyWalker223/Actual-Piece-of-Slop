@@ -1,4 +1,5 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 const statePath = path.join(process.cwd(), "data", "game-state.json");
@@ -65,7 +66,8 @@ export async function PUT(request: Request) {
   try { state = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400 }); }
   if (!validState(state)) return Response.json({ error: "Invalid game state." }, { status: 400 });
   const saved: GameState = { ...state, tokens: Math.max(0, Math.floor(state.tokens)), updatedAt: new Date().toISOString() };
-  const temporaryPath = `${statePath}.tmp`;
+  const writeId = `${process.pid}-${randomUUID()}`;
+  const temporaryPath = `${statePath}.${writeId}.tmp`;
   const legacyBlocks: SavedBlock[] = (saved.greenBlocks ?? []).filter((block) => finiteVec3(block.position) && Number.isFinite(block.durability))
     .map((block) => ({ item: "Green Block", position: block.position, durability: block.durability }));
   const allBlocks = uniqueBlocks([...saved.placedItems.map((block) => ({ ...block, item: canonicalItemName(block.item) })), ...legacyBlocks]);
@@ -75,7 +77,7 @@ export async function PUT(request: Request) {
     blocks: allBlocks,
     updatedAt: saved.updatedAt,
   };
-  const blockTemporaryPath = `${blockPositionsPath}.tmp`;
+  const blockTemporaryPath = `${blockPositionsPath}.${writeId}.tmp`;
   await Promise.all([
     writeFile(temporaryPath, JSON.stringify(saved, null, 2), "utf8"),
     writeFile(blockTemporaryPath, JSON.stringify(blockSnapshot, null, 2), "utf8"),
