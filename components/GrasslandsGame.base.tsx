@@ -15,6 +15,11 @@ type ChatMessage = { role: "user" | "assistant"; text: string };
 type NetworkPlayer = { id: string; position: Vec3; yaw: number; pitch: number; health: number; tokens: number; heldItem: string | null; dead: boolean; updatedAt: number };
 type NetworkDrop = { id: string; position: Vec3; amount: number; createdAt: number };
 type NetworkAttack = { targetId: string; damage: number; nonce: string };
+type BrowserSession = { position: Vec3; yaw: number; pitch: number; health: number; tokens: number; inventory: string[]; hotbar: Array<string | null> };
+const validSession = (value: BrowserSession) => Array.isArray(value.position) && value.position.length === 3
+  && value.position.every(Number.isFinite) && Number.isFinite(value.yaw) && Number.isFinite(value.pitch)
+  && Number.isFinite(value.health) && Number.isFinite(value.tokens) && Array.isArray(value.inventory)
+  && Array.isArray(value.hotbar) && value.hotbar.length === 9;
 type RuntimeMod = {
   name: string;
   announcement: string | null;
@@ -656,6 +661,23 @@ export default function GrasslandsGame() {
   }, []);
 
   useEffect(() => {
+    const storageKey = "grasslands-session-v1";
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "null") as BrowserSession | null;
+      if (saved && validSession(saved)) {
+        localPlayerRef.current = { position: [...saved.position], yaw: saved.yaw, pitch: saved.pitch };
+        networkCombatRef.current.health = saved.health; tokenCountRef.current = saved.tokens;
+        setHealth(saved.health); setTokenCount(saved.tokens);
+        updateInventory(saved.inventory.map(itemByName).filter((item): item is Item => item !== null).slice(0, 27));
+        updateHotbar(Array.from({ length: 9 }, (_, index) => itemByName(saved.hotbar[index] ?? null)));
+      }
+    } catch {}
+    const save = () => window.localStorage.setItem(storageKey, JSON.stringify({ ...localPlayerRef.current, health: networkCombatRef.current.health, tokens: tokenCountRef.current, inventory: inventoryItemsRef.current.map((item) => item.name), hotbar: hotbarItemsRef.current.map((item) => item?.name ?? null) } satisfies BrowserSession));
+    const timer = window.setInterval(save, 500); window.addEventListener("pagehide", save);
+    return () => { save(); window.clearInterval(timer); window.removeEventListener("pagehide", save); };
+  }, []);
+
+  useEffect(() => {
     const storageKey = "grasslands-player-id";
     let playerId = window.localStorage.getItem(storageKey);
     if (!playerId) { playerId = `player_${crypto.randomUUID().replaceAll("-", "")}`; window.localStorage.setItem(storageKey, playerId); }
@@ -688,7 +710,7 @@ export default function GrasslandsGame() {
         } else if (attack) pendingAttackRef.current = attack;
       } catch {} finally { sending = false; }
     };
-    void syncPlayers(); const timer = window.setInterval(syncPlayers, 125);
+    void syncPlayers(); const timer = window.setInterval(syncPlayers, 300);
     return () => { stopped = true; window.clearInterval(timer); };
   }, []);
 
@@ -714,14 +736,14 @@ export default function GrasslandsGame() {
     const modelLocation = gl.getUniformLocation(program, "uModel");
     const skyLocation = gl.getUniformLocation(program, "uSkyColor");
     const keys = new Set<string>();
-    const position: Vec3 = [0, EYE_HEIGHT, 5];
+    const position: Vec3 = [...localPlayerRef.current.position];
     const mobPosition: Vec3 = [3.5, 0, -9];
     const tokenPosition: Vec3 = [0, 0.5, 0];
     let mobAlive = true;
     let mobHealth = 10;
     let tokenActive = false;
-    let yaw = -Math.PI / 2;
-    let pitch = -0.14;
+    let yaw = localPlayerRef.current.yaw;
+    let pitch = localPlayerRef.current.pitch;
     let verticalSpeed = 0;
     let jumpWasDown = false;
     let groundMesh: Mesh | null = null;
@@ -761,7 +783,7 @@ export default function GrasslandsGame() {
     let fallbackMouseY: number | null = null;
     let fallbackTurnX = 0;
     let fallbackTurnY = 0;
-    let playerHealth = 100;
+    let playerHealth = networkCombatRef.current.health;
     let respawnIn = 0;
 
     const saveGameState = async () => {
@@ -1075,7 +1097,6 @@ export default function GrasslandsGame() {
       }
 
       if (!pausedRef.current && playerHealth > 0) {
-        localPlayerRef.current = { position: [...position] as Vec3, yaw, pitch };
         if (document.pointerLockElement !== canvas) {
           yaw += fallbackTurnX * deltaTime;
           pitch = Math.max(-Math.PI * 0.494, Math.min(Math.PI * 0.494, pitch - fallbackTurnY * deltaTime));
@@ -1178,6 +1199,7 @@ export default function GrasslandsGame() {
           setTokenCount(tokenCountRef.current);
         }
       }
+      localPlayerRef.current = { position: [...position] as Vec3, yaw, pitch };
 
       const isNearComputer = Math.hypot(position[0], position[2]) <= 2.8;
       if (isNearComputer !== wasNearComputer) {
