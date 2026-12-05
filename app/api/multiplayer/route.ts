@@ -10,7 +10,7 @@ type PlayerState = {
   lastAttackAt?: number;
 };
 type Attack = { targetId: string; damage: number; nonce: string };
-type PlayerInput = Omit<PlayerState, "updatedAt" | "lastAttackAt"> & { attack?: Attack; respawn?: boolean };
+type PlayerInput = Omit<PlayerState, "updatedAt" | "lastAttackAt"> & { attack?: Attack | null; respawn?: boolean };
 
 const memoryPlayers = new Map<string, PlayerState>();
 const redisUrl = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -29,7 +29,7 @@ function validPlayer(value: unknown): value is PlayerInput {
     && (player.health === undefined || (typeof player.health === "number" && Number.isFinite(player.health)))
     && (player.heldItem === undefined || player.heldItem === null || (typeof player.heldItem === "string" && player.heldItem.length <= 80))
     && (player.dead === undefined || typeof player.dead === "boolean")
-    && (attack === undefined || Boolean(attack && typeof attack.targetId === "string" && /^[a-zA-Z0-9_-]{8,80}$/.test(attack.targetId)
+    && (attack == null || Boolean(typeof attack.targetId === "string" && /^[a-zA-Z0-9_-]{8,80}$/.test(attack.targetId)
       && typeof attack.damage === "number" && Number.isFinite(attack.damage)
       && typeof attack.nonce === "string" && attack.nonce.length <= 80));
 }

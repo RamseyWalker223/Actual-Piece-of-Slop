@@ -904,7 +904,7 @@ export default function GrasslandsGame() {
             heldItem: equipped?.name ?? null,
             dead: networkCombatRef.current.health <= 0,
             respawn: networkCombatRef.current.respawn,
-            attack,
+            ...(attack ? { attack } : {}),
           }),
         });
         if (response.ok) {
