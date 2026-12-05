@@ -1,0 +1,1242 @@
+"use client";
+
+import { type FormEvent, useEffect, useRef, useState } from "react";
+
+const EYE_HEIGHT = 1.72;
+const WALK_SPEED = 7;
+const JUMP_SPEED = 7.5;
+const GRAVITY = 20;
+const MOUSE_SENSITIVITY = 0.0022;
+const SKY: Vec3 = [0.45, 0.72, 0.94];
+
+type Vec3 = [number, number, number];
+type Mesh = { buffer: WebGLBuffer; vertexCount: number; mode: number };
+type ChatMessage = { role: "user" | "assistant"; text: string };
+type RuntimeMod = {
+  name: string;
+  announcement: string | null;
+  skyColor: Vec3 | null;
+  walkSpeed: number | null;
+  jumpSpeed: number | null;
+  gravity: number | null;
+  mobSpeed: number | null;
+  tokenReward: number | null;
+};
+type RuntimeConfig = { skyColor: Vec3; walkSpeed: number; jumpSpeed: number; gravity: number; mobSpeed: number; tokenReward: number };
+
+class Item {
+  constructor(
+    readonly name: string,
+    readonly hotbarSlot: number,
+    readonly iconClass: string,
+    readonly damage: number,
+    readonly strength: number,
+    readonly maxDurability: number,
+    readonly size: number,
+    private readonly modelFactory: (gl: WebGLRenderingContext, size: number) => Mesh,
+  ) {}
+
+  createModel(gl: WebGLRenderingContext): Mesh {
+    return this.modelFactory(gl, this.size);
+  }
+
+}
+
+type PlacedItem = { item: Item; position: Vec3; durability: number };
+
+function subtract(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
+function normalize(value: Vec3): Vec3 {
+  const length = Math.hypot(value[0], value[1], value[2]);
+  return length > 0.000001
+    ? [value[0] / length, value[1] / length, value[2] / length]
+    : [0, 0, 0];
+}
+
+function perspective(fovY: number, aspect: number, near: number, far: number): Float32Array {
+  const f = 1 / Math.tan(fovY / 2);
+  const rangeInverse = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (near + far) * rangeInverse, -1,
+    0, 0, near * far * rangeInverse * 2, 0,
+  ]);
+}
+
+function lookAt(eye: Vec3, target: Vec3): Float32Array {
+  const forward = normalize(subtract(target, eye));
+  const side = normalize(cross(forward, [0, 1, 0]));
+  const up = cross(side, forward);
+  return new Float32Array([
+    side[0], up[0], -forward[0], 0,
+    side[1], up[1], -forward[1], 0,
+    side[2], up[2], -forward[2], 0,
+    -dot(side, eye), -dot(up, eye), dot(forward, eye), 1,
+  ]);
+}
+
+function identityMatrix(): Float32Array {
+  return new Float32Array([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    0, 0, 0, 1,
+  ]);
+}
+
+function translationMatrix(x: number, y: number, z: number): Float32Array {
+  return new Float32Array([
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    0, 0, 1, 0,
+    x, y, z, 1,
+  ]);
+}
+
+function translationRotationYMatrix(x: number, y: number, z: number, angle: number): Float32Array {
+  const cosine = Math.cos(angle);
+  const sine = Math.sin(angle);
+  return new Float32Array([
+    cosine, 0, -sine, 0,
+    0, 1, 0, 0,
+    sine, 0, cosine, 0,
+    x, y, z, 1,
+  ]);
+}
+
+function hashCell(x: number, z: number): number {
+  let value = (Math.imul(x, 0x8da6b343) ^ Math.imul(z, 0xd8163841)) >>> 0;
+  value ^= value >>> 13;
+  value = Math.imul(value, 0x85ebca6b) >>> 0;
+  return (value ^ (value >>> 16)) >>> 0;
+}
+
+function random01(value: number): number {
+  return (value & 0xffff) / 0xffff;
+}
+
+function compileShader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
+  const shader = gl.createShader(type);
+  if (!shader) throw new Error("Could not create a WebGL shader.");
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    const message = gl.getShaderInfoLog(shader) ?? "Unknown shader error";
+    gl.deleteShader(shader);
+    throw new Error(message);
+  }
+  return shader;
+}
+
+function createProgram(gl: WebGLRenderingContext): WebGLProgram {
+  const vertexShader = compileShader(gl, gl.VERTEX_SHADER, `
+    attribute vec3 aPosition;
+    attribute vec3 aColor;
+    uniform mat4 uProjection;
+    uniform mat4 uView;
+    uniform mat4 uModel;
+    varying vec3 vColor;
+    varying float vDistance;
+
+    void main() {
+      vec4 viewPosition = uView * uModel * vec4(aPosition, 1.0);
+      gl_Position = uProjection * viewPosition;
+      vColor = aColor;
+      vDistance = length(viewPosition.xyz);
+    }
+  `);
+  const fragmentShader = compileShader(gl, gl.FRAGMENT_SHADER, `
+    precision mediump float;
+    varying vec3 vColor;
+    varying float vDistance;
+    uniform vec3 uSkyColor;
+
+    void main() {
+      float fog = smoothstep(52.0, 108.0, vDistance);
+      gl_FragColor = vec4(mix(vColor, uSkyColor, fog), 1.0);
+    }
+  `);
+
+  const program = gl.createProgram();
+  if (!program) throw new Error("Could not create a WebGL program.");
+  gl.attachShader(program, vertexShader);
+  gl.attachShader(program, fragmentShader);
+  gl.bindAttribLocation(program, 0, "aPosition");
+  gl.bindAttribLocation(program, 1, "aColor");
+  gl.linkProgram(program);
+  gl.deleteShader(vertexShader);
+  gl.deleteShader(fragmentShader);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program) ?? "Could not link WebGL shaders.");
+  }
+  return program;
+}
+
+function pushVertex(output: number[], position: Vec3, color: Vec3): void {
+  output.push(...position, ...color);
+}
+
+function uploadMesh(
+  gl: WebGLRenderingContext,
+  existing: Mesh | null,
+  vertices: number[],
+  mode: number,
+): Mesh {
+  const buffer = existing?.buffer ?? gl.createBuffer();
+  if (!buffer) throw new Error("Could not create a WebGL vertex buffer.");
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+  return { buffer, vertexCount: vertices.length / 6, mode };
+}
+
+function makeGround(gl: WebGLRenderingContext, centerX: number, centerZ: number, existing: Mesh | null): Mesh {
+  const vertices: number[] = [];
+  const radius = 28;
+  const tileSize = 4;
+  for (let z = centerZ - radius; z <= centerZ + radius; z += 1) {
+    for (let x = centerX - radius; x <= centerX + radius; x += 1) {
+      const variation = random01(hashCell(x, z));
+      const color: Vec3 = [0.08 + variation * 0.025, 0.36 + variation * 0.08, 0.065 + variation * 0.02];
+      const left = x * tileSize;
+      const back = z * tileSize;
+      const a: Vec3 = [left, 0, back];
+      const b: Vec3 = [left + tileSize, 0, back];
+      const c: Vec3 = [left + tileSize, 0, back + tileSize];
+      const d: Vec3 = [left, 0, back + tileSize];
+      pushVertex(vertices, a, color);
+      pushVertex(vertices, b, color);
+      pushVertex(vertices, c, color);
+      pushVertex(vertices, a, color);
+      pushVertex(vertices, c, color);
+      pushVertex(vertices, d, color);
+    }
+  }
+  return uploadMesh(gl, existing, vertices, gl.TRIANGLES);
+}
+
+function makeGrass(gl: WebGLRenderingContext, centerX: number, centerZ: number, existing: Mesh | null): Mesh {
+  const vertices: number[] = [];
+  const radius = 13;
+  const patchSize = 2;
+  for (let z = centerZ - radius; z <= centerZ + radius; z += 1) {
+    for (let x = centerX - radius; x <= centerX + radius; x += 1) {
+      let seed = hashCell(x, z);
+      for (let blade = 0; blade < 3; blade += 1) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const px = (x + random01(seed)) * patchSize;
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const pz = (z + random01(seed)) * patchSize;
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        const height = 0.18 + random01(seed) * 0.24;
+        pushVertex(vertices, [px, 0.008, pz], [0.075, 0.32, 0.045]);
+        pushVertex(vertices, [px + 0.035, height, pz + 0.02], [0.12, 0.48 + height * 0.22, 0.07]);
+      }
+    }
+  }
+  return uploadMesh(gl, existing, vertices, gl.LINES);
+}
+
+function makeCylinder(gl: WebGLRenderingContext): Mesh {
+  const vertices: number[] = [];
+  const segments = 24;
+  const radius = 0.55;
+  const height = 1.8;
+  const capColor: Vec3 = [0.012, 0.014, 0.012];
+
+  for (let segment = 0; segment < segments; segment += 1) {
+    const angleA = (segment / segments) * Math.PI * 2;
+    const angleB = ((segment + 1) / segments) * Math.PI * 2;
+    const ax = Math.cos(angleA) * radius;
+    const az = Math.sin(angleA) * radius;
+    const bx = Math.cos(angleB) * radius;
+    const bz = Math.sin(angleB) * radius;
+    const shade = 0.025 + 0.02 * Math.max(0, Math.cos((angleA + angleB) * 0.5));
+    const sideColor: Vec3 = [shade, shade, shade];
+
+    pushVertex(vertices, [ax, 0, az], sideColor);
+    pushVertex(vertices, [bx, 0, bz], sideColor);
+    pushVertex(vertices, [bx, height, bz], sideColor);
+    pushVertex(vertices, [ax, 0, az], sideColor);
+    pushVertex(vertices, [bx, height, bz], sideColor);
+    pushVertex(vertices, [ax, height, az], sideColor);
+
+    pushVertex(vertices, [0, height, 0], capColor);
+    pushVertex(vertices, [ax, height, az], capColor);
+    pushVertex(vertices, [bx, height, bz], capColor);
+
+    pushVertex(vertices, [0, 0, 0], capColor);
+    pushVertex(vertices, [bx, 0, bz], capColor);
+    pushVertex(vertices, [ax, 0, az], capColor);
+  }
+
+  return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+function makeHandCylinder(gl: WebGLRenderingContext): Mesh {
+  const vertices: number[] = [];
+  const segments = 20;
+  const radius = 0.14;
+  const height = 0.72;
+  const capColor: Vec3 = [0.72, 0.45, 0.29];
+
+  for (let segment = 0; segment < segments; segment += 1) {
+    const angleA = (segment / segments) * Math.PI * 2;
+    const angleB = ((segment + 1) / segments) * Math.PI * 2;
+    const ax = Math.cos(angleA) * radius;
+    const az = Math.sin(angleA) * radius;
+    const bx = Math.cos(angleB) * radius;
+    const bz = Math.sin(angleB) * radius;
+    const light = 0.88 + Math.cos((angleA + angleB) * 0.5) * 0.1;
+    const sideColor: Vec3 = [0.79 * light, 0.52 * light, 0.34 * light];
+
+    pushVertex(vertices, [ax, 0, az], sideColor);
+    pushVertex(vertices, [bx, 0, bz], sideColor);
+    pushVertex(vertices, [bx, height, bz], sideColor);
+    pushVertex(vertices, [ax, 0, az], sideColor);
+    pushVertex(vertices, [bx, height, bz], sideColor);
+    pushVertex(vertices, [ax, height, az], sideColor);
+
+    pushVertex(vertices, [0, height, 0], capColor);
+    pushVertex(vertices, [ax, height, az], capColor);
+    pushVertex(vertices, [bx, height, bz], capColor);
+    pushVertex(vertices, [0, 0, 0], capColor);
+    pushVertex(vertices, [bx, 0, bz], capColor);
+    pushVertex(vertices, [ax, 0, az], capColor);
+  }
+
+  return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+function makeTokenSprite(gl: WebGLRenderingContext): Mesh {
+  const vertices: number[] = [];
+  const segments = 28;
+  const radius = 0.3;
+  const halfThickness = 0.055;
+  const faceColor: Vec3 = [1, 0.72, 0.08];
+
+  for (let segment = 0; segment < segments; segment += 1) {
+    const angleA = (segment / segments) * Math.PI * 2;
+    const angleB = ((segment + 1) / segments) * Math.PI * 2;
+    const ax = Math.cos(angleA) * radius;
+    const ay = Math.sin(angleA) * radius;
+    const bx = Math.cos(angleB) * radius;
+    const by = Math.sin(angleB) * radius;
+    const edgeLight = 0.72 + Math.max(0, Math.cos((angleA + angleB) * 0.5)) * 0.18;
+    const edgeColor: Vec3 = [edgeLight, edgeLight * 0.56, 0.025];
+
+    pushVertex(vertices, [ax, ay, -halfThickness], edgeColor);
+    pushVertex(vertices, [bx, by, -halfThickness], edgeColor);
+    pushVertex(vertices, [bx, by, halfThickness], edgeColor);
+    pushVertex(vertices, [ax, ay, -halfThickness], edgeColor);
+    pushVertex(vertices, [bx, by, halfThickness], edgeColor);
+    pushVertex(vertices, [ax, ay, halfThickness], edgeColor);
+
+    pushVertex(vertices, [0, 0, halfThickness], faceColor);
+    pushVertex(vertices, [ax, ay, halfThickness], faceColor);
+    pushVertex(vertices, [bx, by, halfThickness], faceColor);
+    pushVertex(vertices, [0, 0, -halfThickness], faceColor);
+    pushVertex(vertices, [bx, by, -halfThickness], faceColor);
+    pushVertex(vertices, [ax, ay, -halfThickness], faceColor);
+  }
+
+  return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+function makeTokenLogo(
+  gl: WebGLRenderingContext,
+  outerRadius = 0.17,
+  innerRadius = 0.08,
+  color: Vec3 = [0.035, 0.22, 0.16],
+): Mesh {
+  const vertices: number[] = [];
+
+  const basePath: Array<[number, number]> = [
+    [0, -outerRadius],
+    [outerRadius * 0.42, -outerRadius * 1.08],
+    [outerRadius * 0.82, -outerRadius * 0.62],
+    [outerRadius * 0.82, -innerRadius * 0.08],
+    [outerRadius * 0.42, innerRadius * 0.46],
+  ];
+  for (let arm = 0; arm < 6; arm += 1) {
+    const rotation = (arm / 6) * Math.PI * 2;
+    const cosine = Math.cos(rotation);
+    const sine = Math.sin(rotation);
+    const rotated = basePath.map(([x, y]): Vec3 => [
+      x * cosine - y * sine,
+      x * sine + y * cosine,
+      0.061,
+    ]);
+    for (let point = 0; point < rotated.length - 1; point += 1) {
+      pushVertex(vertices, rotated[point], color);
+      pushVertex(vertices, rotated[point + 1], color);
+    }
+  }
+
+  return uploadMesh(gl, null, vertices, gl.LINES);
+}
+
+function makeSphere(gl: WebGLRenderingContext, radius: number, baseColor: Vec3): Mesh {
+  const vertices: number[] = [];
+  const latitudeSegments = 14;
+  const longitudeSegments = 24;
+
+  const point = (latitude: number, longitude: number): Vec3 => {
+    const verticalAngle = (latitude / latitudeSegments) * Math.PI - Math.PI / 2;
+    const horizontalAngle = (longitude / longitudeSegments) * Math.PI * 2;
+    const ringRadius = Math.cos(verticalAngle) * radius;
+    return [
+      Math.cos(horizontalAngle) * ringRadius,
+      Math.sin(verticalAngle) * radius,
+      Math.sin(horizontalAngle) * ringRadius,
+    ];
+  };
+
+  for (let latitude = 0; latitude < latitudeSegments; latitude += 1) {
+    for (let longitude = 0; longitude < longitudeSegments; longitude += 1) {
+      const a = point(latitude, longitude);
+      const b = point(latitude, longitude + 1);
+      const c = point(latitude + 1, longitude + 1);
+      const d = point(latitude + 1, longitude);
+      const light = 0.7 + ((a[1] + radius) / (radius * 2)) * 0.3;
+      const color: Vec3 = [baseColor[0] * light, baseColor[1] * light, baseColor[2] * light];
+      pushVertex(vertices, a, color);
+      pushVertex(vertices, b, color);
+      pushVertex(vertices, c, color);
+      pushVertex(vertices, a, color);
+      pushVertex(vertices, c, color);
+      pushVertex(vertices, d, color);
+    }
+  }
+  return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+const RED_SPHERE_ITEM = new Item(
+  "Red Sphere",
+  1,
+  "red-sphere",
+  10,
+  4,
+  80,
+  0.8,
+  (gl, size) => makeSphere(gl, size / 2, [0.96, 0.055, 0.035]),
+);
+
+const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, null, null, null, null, null, null, null];
+
+function makeBox(gl: WebGLRenderingContext, minimum: Vec3, maximum: Vec3, color: Vec3): Mesh {
+  const vertices: number[] = [];
+  const [x0, y0, z0] = minimum;
+  const [x1, y1, z1] = maximum;
+  const faces: Vec3[][] = [
+    [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+    [[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]],
+    [[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]],
+    [[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]],
+    [[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]],
+    [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+  ];
+
+  for (const [a, b, c, d] of faces) {
+    pushVertex(vertices, a, color);
+    pushVertex(vertices, b, color);
+    pushVertex(vertices, c, color);
+    pushVertex(vertices, a, color);
+    pushVertex(vertices, c, color);
+    pushVertex(vertices, d, color);
+  }
+  return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+function drawMesh(gl: WebGLRenderingContext, mesh: Mesh): void {
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
+  gl.enableVertexAttribArray(0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 24, 0);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 24, 12);
+  gl.drawArrays(mesh.mode, 0, mesh.vertexCount);
+}
+
+export default function GrasslandsGame() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pausedRef = useRef(false);
+  const chatOpenRef = useRef(false);
+  const tokenCountRef = useRef(0);
+  const selectedSlotRef = useRef(0);
+  const runtimeConfigRef = useRef<RuntimeConfig>({ skyColor: SKY, walkSpeed: WALK_SPEED, jumpSpeed: JUMP_SPEED, gravity: GRAVITY, mobSpeed: 2.2, tokenReward: 500 });
+  const [paused, setPaused] = useState(false);
+  const [mouseCaptured, setMouseCaptured] = useState(false);
+  const [tokenCount, setTokenCount] = useState(0);
+  const [selectedSlot, setSelectedSlot] = useState(0);
+  const [placedItemStatus, setPlacedItemStatus] = useState<string | null>(null);
+  const [nearComputer, setNearComputer] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [prompt, setPrompt] = useState("");
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isSending, setIsSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [activeMod, setActiveMod] = useState<{ name: string; announcement: string | null } | null>(null);
+
+  const estimatedPromptTokens = prompt.trim() ? Math.max(1, Math.ceil(prompt.trim().length / 4) + 10) : 0;
+  const tokensAfterPrompt = Math.max(0, tokenCount - estimatedPromptTokens);
+  const selectedItem = HOTBAR_ITEMS[selectedSlot];
+
+  const resumeGame = () => {
+    pausedRef.current = false;
+    setPaused(false);
+    canvasRef.current?.focus();
+    void canvasRef.current?.requestPointerLock().catch(() => {
+      // Mouse movement over the canvas remains available as a fallback.
+    });
+  };
+
+  const closeChat = () => {
+    chatOpenRef.current = false;
+    setChatOpen(false);
+    pausedRef.current = false;
+    canvasRef.current?.focus();
+    void canvasRef.current?.requestPointerLock().catch(() => {
+      // Embedded browsers can continue with fallback mouse-look.
+    });
+  };
+
+  const sendPrompt = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmedPrompt = prompt.trim();
+    if (!trimmedPrompt || isSending || estimatedPromptTokens > tokenCountRef.current) return;
+
+    setIsSending(true);
+    setChatError(null);
+    setMessages((current) => [...current, { role: "user", text: trimmedPrompt }]);
+    setPrompt("");
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt: trimmedPrompt }),
+      });
+      const data = await response.json() as { reply?: string; error?: string };
+      if (!response.ok || !data.reply) throw new Error(data.error || "ChatGPT could not answer.");
+
+      tokenCountRef.current = Math.max(0, tokenCountRef.current - estimatedPromptTokens);
+      setTokenCount(tokenCountRef.current);
+      setMessages((current) => [...current, { role: "assistant", text: data.reply as string }]);
+      window.dispatchEvent(new Event("mods-updated"));
+    } catch (reason) {
+      setChatError(reason instanceof Error ? reason.message : "ChatGPT could not answer.");
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  useEffect(() => {
+    let disposed = false;
+    const loadMods = async () => {
+      try {
+        const manifestResponse = await fetch(`/mods/manifest.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!manifestResponse.ok) return;
+        const manifest = await manifestResponse.json() as Array<{ name: string; file: string }>;
+        const config: RuntimeConfig = { skyColor: SKY, walkSpeed: WALK_SPEED, jumpSpeed: JUMP_SPEED, gravity: GRAVITY, mobSpeed: 2.2, tokenReward: 500 };
+        let latest: RuntimeMod | null = null;
+        for (const entry of manifest) {
+          const moduleResponse = await fetch(`${entry.file}?t=${Date.now()}`, { cache: "no-store" });
+          if (!moduleResponse.ok) continue;
+          const source = await moduleResponse.text();
+          const json = source.replace(/^\s*export\s+default\s+/, "").replace(/;\s*$/, "");
+          const mod = JSON.parse(json) as RuntimeMod;
+          if (mod.skyColor) config.skyColor = mod.skyColor;
+          if (mod.walkSpeed !== null) config.walkSpeed = mod.walkSpeed;
+          if (mod.jumpSpeed !== null) config.jumpSpeed = mod.jumpSpeed;
+          if (mod.gravity !== null) config.gravity = mod.gravity;
+          if (mod.mobSpeed !== null) config.mobSpeed = mod.mobSpeed;
+          if (mod.tokenReward !== null) config.tokenReward = mod.tokenReward;
+          latest = mod;
+        }
+        if (!disposed) {
+          runtimeConfigRef.current = config;
+          setActiveMod(latest ? { name: latest.name, announcement: latest.announcement } : null);
+        }
+      } catch {
+        // A partially-written or invalid mod is ignored; the last valid config remains active.
+      }
+    };
+    void loadMods();
+    const interval = window.setInterval(loadMods, 2000);
+    window.addEventListener("mods-updated", loadMods);
+    return () => { disposed = true; window.clearInterval(interval); window.removeEventListener("mods-updated", loadMods); };
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
+    if (!gl) {
+      setError("WebGL is unavailable. Enable hardware acceleration or try a modern browser.");
+      return;
+    }
+
+    let program: WebGLProgram;
+    try {
+      program = createProgram(gl);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "WebGL could not start.");
+      return;
+    }
+
+    const projectionLocation = gl.getUniformLocation(program, "uProjection");
+    const viewLocation = gl.getUniformLocation(program, "uView");
+    const modelLocation = gl.getUniformLocation(program, "uModel");
+    const skyLocation = gl.getUniformLocation(program, "uSkyColor");
+    const keys = new Set<string>();
+    const position: Vec3 = [0, EYE_HEIGHT, 5];
+    const mobPosition: Vec3 = [3.5, 0, -9];
+    const tokenPosition: Vec3 = [0, 0.5, 0];
+    let mobAlive = true;
+    let mobHealth = 10;
+    let tokenActive = false;
+    let yaw = -Math.PI / 2;
+    let pitch = -0.14;
+    let verticalSpeed = 0;
+    let jumpWasDown = false;
+    let groundMesh: Mesh | null = null;
+    let grassMesh: Mesh | null = null;
+    const mobMesh = makeCylinder(gl);
+    const handMesh = makeHandCylinder(gl);
+    const tokenMesh = makeTokenSprite(gl);
+    const tokenLogoMesh = makeTokenLogo(gl);
+    const computerBodyMesh = makeBox(gl, [-0.9, 0.65, -0.12], [0.9, 1.85, 0.18], [0.075, 0.085, 0.08]);
+    const computerScreenMesh = makeBox(gl, [-0.72, 0.82, 0.185], [0.72, 1.68, 0.23], [0.025, 0.18, 0.14]);
+    const computerStandMesh = makeBox(gl, [-0.1, 0.15, -0.04], [0.1, 0.65, 0.1], [0.1, 0.11, 0.1]);
+    const computerBaseMesh = makeBox(gl, [-0.42, 0.08, -0.2], [0.42, 0.15, 0.28], [0.095, 0.105, 0.095]);
+    const computerKeyboardMesh = makeBox(gl, [-0.52, 0.08, 0.34], [0.52, 0.14, 0.76], [0.07, 0.08, 0.07]);
+    const computerLogoMesh = makeTokenLogo(gl, 0.38, 0.18, [0.72, 1, 0.88]);
+    const itemModels = new Map<Item, Mesh>();
+    for (const item of HOTBAR_ITEMS) {
+      if (item && !itemModels.has(item)) itemModels.set(item, item.createModel(gl));
+    }
+    const placedItems: PlacedItem[] = [];
+    let groundCenterX = Number.NaN;
+    let groundCenterZ = Number.NaN;
+    let grassCenterX = Number.NaN;
+    let grassCenterZ = Number.NaN;
+    let animationFrame = 0;
+    let previousTime = performance.now();
+    let pointerWasLocked = false;
+    let punchStartedAt = Number.NEGATIVE_INFINITY;
+    let wasNearComputer = false;
+    let fallbackMouseX: number | null = null;
+    let fallbackMouseY: number | null = null;
+    let fallbackTurnX = 0;
+    let fallbackTurnY = 0;
+
+    gl.useProgram(program);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clearColor(SKY[0], SKY[1], SKY[2], 1);
+    gl.uniform3f(skyLocation, ...SKY);
+
+    const clearKeys = () => keys.clear();
+    const pauseGame = () => {
+      pausedRef.current = true;
+      setPaused(true);
+      clearKeys();
+      fallbackMouseX = null;
+      fallbackMouseY = null;
+      fallbackTurnX = 0;
+      fallbackTurnY = 0;
+    };
+    const captureMouse = () => {
+      if (!pausedRef.current && document.pointerLockElement !== canvas) {
+        void canvas.requestPointerLock().catch(() => {
+          // Pointer lock can be blocked by an embedded browser host.
+        });
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (chatOpenRef.current) {
+        if (event.code === "Escape") {
+          event.preventDefault();
+          closeChat();
+        }
+        return;
+      }
+      if (/^Digit[1-9]$/.test(event.code)) {
+        const slot = Number(event.code.slice(-1)) - 1;
+        selectedSlotRef.current = slot;
+        setSelectedSlot(slot);
+        event.preventDefault();
+        return;
+      }
+      if (event.code === "Escape" && !pausedRef.current) {
+        event.preventDefault();
+        pauseGame();
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+        return;
+      }
+      if (["KeyW", "KeyA", "KeyS", "KeyD", "Space"].includes(event.code)) {
+        event.preventDefault();
+        if (!pausedRef.current) {
+          captureMouse();
+          keys.add(event.code);
+        }
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => keys.delete(event.code);
+    const handleMouseMove = (event: MouseEvent) => {
+      if (pausedRef.current) return;
+      if (document.pointerLockElement === canvas) {
+        yaw += event.movementX * MOUSE_SENSITIVITY;
+        pitch = Math.max(-Math.PI * 0.494, Math.min(Math.PI * 0.494, pitch - event.movementY * MOUSE_SENSITIVITY));
+        return;
+      }
+
+      // Fallback for embedded browsers that block Pointer Lock. Normal mouse
+      // movement still rotates the view, while edge pressure keeps turning so
+      // reaching the physical screen boundary never freezes the camera.
+      if (event.target !== canvas) {
+        fallbackMouseX = null;
+        fallbackMouseY = null;
+        fallbackTurnX = 0;
+        fallbackTurnY = 0;
+        return;
+      }
+      if (fallbackMouseX !== null && fallbackMouseY !== null) {
+        yaw += (event.clientX - fallbackMouseX) * MOUSE_SENSITIVITY;
+        pitch = Math.max(
+          -Math.PI * 0.494,
+          Math.min(Math.PI * 0.494, pitch - (event.clientY - fallbackMouseY) * MOUSE_SENSITIVITY),
+        );
+      }
+      fallbackMouseX = event.clientX;
+      fallbackMouseY = event.clientY;
+
+      const bounds = canvas.getBoundingClientRect();
+      const normalizedX = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+      const normalizedY = ((event.clientY - bounds.top) / bounds.height) * 2 - 1;
+      const edgePressure = (value: number) => {
+        const amount = Math.max(0, (Math.abs(value) - 0.72) / 0.28);
+        return Math.sign(value) * Math.min(amount, 1);
+      };
+      fallbackTurnX = edgePressure(normalizedX) * 1.9;
+      fallbackTurnY = edgePressure(normalizedY) * 1.45;
+    };
+    const handlePointerLock = () => {
+      const isLocked = document.pointerLockElement === canvas;
+      setMouseCaptured(isLocked);
+      if (isLocked) {
+        fallbackMouseX = null;
+        fallbackMouseY = null;
+        fallbackTurnX = 0;
+        fallbackTurnY = 0;
+      }
+      if (!isLocked && pointerWasLocked && !chatOpenRef.current) pauseGame();
+      pointerWasLocked = isLocked;
+    };
+    const handleCanvasPointerDown = (event: PointerEvent) => {
+      event.preventDefault();
+      canvas.focus();
+      if (event.button === 0 && !pausedRef.current) {
+        const toComputerX = -position[0];
+        const toComputerZ = -position[2];
+        const distanceToComputer = Math.hypot(toComputerX, toComputerZ);
+        const facingComputer = distanceToComputer > 0
+          ? (Math.cos(yaw) * toComputerX + Math.sin(yaw) * toComputerZ) / distanceToComputer
+          : 1;
+        if (distanceToComputer <= 2.8 && facingComputer > 0.78) {
+          chatOpenRef.current = true;
+          pausedRef.current = true;
+          clearKeys();
+          setPaused(false);
+          setChatOpen(true);
+          setChatError(null);
+          if (document.pointerLockElement === canvas) document.exitPointerLock();
+          return;
+        }
+
+        const equippedItem = HOTBAR_ITEMS[selectedSlotRef.current];
+        punchStartedAt = performance.now();
+
+        if (mobAlive) {
+          const toMobX = mobPosition[0] - position[0];
+          const toMobZ = mobPosition[2] - position[2];
+          const distanceToMob = Math.hypot(toMobX, toMobZ);
+          const facingMob = distanceToMob > 0
+            ? (Math.cos(yaw) * toMobX + Math.sin(yaw) * toMobZ) / distanceToMob
+            : 1;
+          if (distanceToMob <= 2.5 && facingMob > 0.82) {
+            mobHealth -= equippedItem ? equippedItem.damage : 4;
+            if (mobHealth <= 0) {
+              mobAlive = false;
+              tokenActive = true;
+              tokenPosition[0] = mobPosition[0];
+              tokenPosition[1] = 0.5;
+              tokenPosition[2] = mobPosition[2];
+            }
+            captureMouse();
+            return;
+          }
+        }
+
+        const lookX = Math.cos(yaw) * Math.cos(pitch);
+        const lookY = Math.sin(pitch);
+        const lookZ = Math.sin(yaw) * Math.cos(pitch);
+        const distanceToGround = lookY < -0.025 ? -position[1] / lookY : Number.POSITIVE_INFINITY;
+        let nearestDistance = distanceToGround > 0 ? distanceToGround : Number.POSITIVE_INFINITY;
+        let targetedItem: PlacedItem | null = null;
+
+        for (const placedItem of placedItems) {
+          const radius = placedItem.item.size / 2;
+          const offsetX = position[0] - placedItem.position[0];
+          const offsetY = position[1] - placedItem.position[1];
+          const offsetZ = position[2] - placedItem.position[2];
+          const alongRay = offsetX * lookX + offsetY * lookY + offsetZ * lookZ;
+          const fromCenterSquared = offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ;
+          const discriminant = alongRay * alongRay - (fromCenterSquared - radius * radius);
+          if (discriminant < 0) continue;
+          const hitDistance = -alongRay - Math.sqrt(discriminant);
+          if (hitDistance > 0.05 && hitDistance < nearestDistance && hitDistance <= 18) {
+            nearestDistance = hitDistance;
+            targetedItem = placedItem;
+          }
+        }
+
+        if (!equippedItem && targetedItem) {
+          const durabilityDamage = Math.max(1, Math.ceil(10 / Math.max(1, targetedItem.item.strength)));
+          targetedItem.durability = Math.max(0, targetedItem.durability - durabilityDamage);
+          setPlacedItemStatus(
+            `${targetedItem.item.name}: ${targetedItem.durability}/${targetedItem.item.maxDurability} durability`,
+          );
+          if (targetedItem.durability === 0) {
+            placedItems.splice(placedItems.indexOf(targetedItem), 1);
+          }
+          captureMouse();
+          return;
+        }
+
+        if (equippedItem) {
+          if (nearestDistance <= 18) {
+            const placementPosition: Vec3 = targetedItem
+              ? [
+                  targetedItem.position[0],
+                  targetedItem.position[1] + targetedItem.item.size / 2 + equippedItem.size / 2,
+                  targetedItem.position[2],
+                ]
+              : [
+                  position[0] + lookX * nearestDistance,
+                  equippedItem.size / 2,
+                  position[2] + lookZ * nearestDistance,
+                ];
+            placedItems.push({
+              item: equippedItem,
+              position: placementPosition,
+              durability: equippedItem.maxDurability,
+            });
+            setPlacedItemStatus(`Placed ${equippedItem.name}: ${equippedItem.maxDurability}/${equippedItem.maxDurability} durability`);
+            captureMouse();
+            return;
+          }
+        }
+
+      }
+      captureMouse();
+    };
+
+    window.addEventListener("keydown", handleKeyDown, { passive: false });
+    window.addEventListener("keyup", handleKeyUp);
+    window.addEventListener("blur", clearKeys);
+    document.addEventListener("mousemove", handleMouseMove);
+    document.addEventListener("pointerlockchange", handlePointerLock);
+    canvas.addEventListener("pointerdown", handleCanvasPointerDown);
+
+    const frame = (time: number) => {
+      const deltaTime = Math.min((time - previousTime) / 1000, 0.05);
+      previousTime = time;
+
+      if (!pausedRef.current) {
+        if (document.pointerLockElement !== canvas) {
+          yaw += fallbackTurnX * deltaTime;
+          pitch = Math.max(-Math.PI * 0.494, Math.min(Math.PI * 0.494, pitch - fallbackTurnY * deltaTime));
+        }
+
+        const forward: Vec3 = [Math.cos(yaw), 0, Math.sin(yaw)];
+        const right: Vec3 = [-forward[2], 0, forward[0]];
+        let movementX = 0;
+        let movementZ = 0;
+        if (keys.has("KeyW")) { movementX += forward[0]; movementZ += forward[2]; }
+        if (keys.has("KeyS")) { movementX -= forward[0]; movementZ -= forward[2]; }
+        if (keys.has("KeyD")) { movementX += right[0]; movementZ += right[2]; }
+        if (keys.has("KeyA")) { movementX -= right[0]; movementZ -= right[2]; }
+        const movementLength = Math.hypot(movementX, movementZ);
+        if (movementLength > 0) {
+          position[0] += (movementX / movementLength) * runtimeConfigRef.current.walkSpeed * deltaTime;
+          position[2] += (movementZ / movementLength) * runtimeConfigRef.current.walkSpeed * deltaTime;
+        }
+
+        // Resolve overlaps by pushing the player to the nearest free point.
+        // Reverting movement could leave the player permanently trapped when an
+        // item was placed around them or two item colliders overlapped.
+        const playerRadius = 0.27;
+        for (let pass = 0; pass < 3; pass += 1) {
+          for (const placedItem of placedItems) {
+            const itemRadius = placedItem.item.size / 2;
+            const itemBottom = placedItem.position[1] - itemRadius;
+            const itemTop = placedItem.position[1] + itemRadius;
+            const feetHeight = position[1] - EYE_HEIGHT;
+            const playerTop = position[1];
+            if (feetHeight >= itemTop - 0.05 || playerTop <= itemBottom + 0.05) continue;
+
+            const offsetX = position[0] - placedItem.position[0];
+            const offsetZ = position[2] - placedItem.position[2];
+            const distance = Math.hypot(offsetX, offsetZ);
+            const minimumDistance = itemRadius + playerRadius;
+            if (distance >= minimumDistance) continue;
+
+            let normalX = distance > 0.0001 ? offsetX / distance : 0;
+            let normalZ = distance > 0.0001 ? offsetZ / distance : 0;
+            if (distance <= 0.0001) {
+              if (movementLength > 0) {
+                normalX = -movementX / movementLength;
+                normalZ = -movementZ / movementLength;
+              } else {
+                normalX = Math.cos(yaw + Math.PI);
+                normalZ = Math.sin(yaw + Math.PI);
+              }
+            }
+            position[0] = placedItem.position[0] + normalX * minimumDistance;
+            position[2] = placedItem.position[2] + normalZ * minimumDistance;
+          }
+        }
+
+        let supportHeight = 0;
+        for (const placedItem of placedItems) {
+          const horizontalDistance = Math.hypot(
+            position[0] - placedItem.position[0],
+            position[2] - placedItem.position[2],
+          );
+          if (horizontalDistance <= placedItem.item.size * 0.42) {
+            supportHeight = Math.max(
+              supportHeight,
+              placedItem.position[1] + placedItem.item.size / 2,
+            );
+          }
+        }
+        const feetBeforeGravity = position[1] - EYE_HEIGHT;
+        const isSupported = Math.abs(feetBeforeGravity - supportHeight) <= 0.08;
+        const jumpIsDown = keys.has("Space");
+        if (jumpIsDown && !jumpWasDown && isSupported) verticalSpeed = runtimeConfigRef.current.jumpSpeed;
+        jumpWasDown = jumpIsDown;
+        verticalSpeed -= runtimeConfigRef.current.gravity * deltaTime;
+        position[1] += verticalSpeed * deltaTime;
+        const feetAfterGravity = position[1] - EYE_HEIGHT;
+        if (verticalSpeed <= 0 && supportHeight > 0 && feetBeforeGravity >= supportHeight - 0.08 && feetAfterGravity <= supportHeight) {
+          position[1] = EYE_HEIGHT + supportHeight;
+          verticalSpeed = 0;
+        }
+        if (position[1] < EYE_HEIGHT) { position[1] = EYE_HEIGHT; verticalSpeed = 0; }
+
+        if (mobAlive) {
+          const toPlayerX = position[0] - mobPosition[0];
+          const toPlayerZ = position[2] - mobPosition[2];
+          const distanceToPlayer = Math.hypot(toPlayerX, toPlayerZ);
+          if (distanceToPlayer > 1.45) {
+            const mobSpeed = runtimeConfigRef.current.mobSpeed;
+            const travel = Math.min(mobSpeed * deltaTime, distanceToPlayer - 1.45);
+            mobPosition[0] += (toPlayerX / distanceToPlayer) * travel;
+            mobPosition[2] += (toPlayerZ / distanceToPlayer) * travel;
+          }
+        }
+
+        const tokenDistance = tokenActive
+          ? Math.hypot(position[0] - tokenPosition[0], position[2] - tokenPosition[2])
+          : Number.POSITIVE_INFINITY;
+        if (tokenActive && tokenDistance < 0.75) {
+          tokenActive = false;
+          tokenCountRef.current += runtimeConfigRef.current.tokenReward;
+          setTokenCount(tokenCountRef.current);
+        }
+      }
+
+      const isNearComputer = Math.hypot(position[0], position[2]) <= 2.8;
+      if (isNearComputer !== wasNearComputer) {
+        wasNearComputer = isNearComputer;
+        setNearComputer(isNearComputer);
+      }
+
+      const newGroundX = Math.floor(position[0] / 4);
+      const newGroundZ = Math.floor(position[2] / 4);
+      if (newGroundX !== groundCenterX || newGroundZ !== groundCenterZ) {
+        groundCenterX = newGroundX;
+        groundCenterZ = newGroundZ;
+        groundMesh = makeGround(gl, groundCenterX, groundCenterZ, groundMesh);
+      }
+      const newGrassX = Math.floor(position[0] / 2);
+      const newGrassZ = Math.floor(position[2] / 2);
+      if (newGrassX !== grassCenterX || newGrassZ !== grassCenterZ) {
+        grassCenterX = newGrassX;
+        grassCenterZ = newGrassZ;
+        grassMesh = makeGrass(gl, grassCenterX, grassCenterZ, grassMesh);
+      }
+
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      const displayWidth = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
+      const displayHeight = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
+      if (canvas.width !== displayWidth || canvas.height !== displayHeight) {
+        canvas.width = displayWidth;
+        canvas.height = displayHeight;
+      }
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      const liveSky = runtimeConfigRef.current.skyColor;
+      gl.clearColor(liveSky[0], liveSky[1], liveSky[2], 1);
+      gl.uniform3f(skyLocation, liveSky[0], liveSky[1], liveSky[2]);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      const lookDirection: Vec3 = [
+        Math.cos(yaw) * Math.cos(pitch),
+        Math.sin(pitch),
+        Math.sin(yaw) * Math.cos(pitch),
+      ];
+      const target: Vec3 = [
+        position[0] + lookDirection[0],
+        position[1] + lookDirection[1],
+        position[2] + lookDirection[2],
+      ];
+      gl.uniformMatrix4fv(projectionLocation, false, perspective(72 * Math.PI / 180, canvas.width / canvas.height, 0.08, 180));
+      gl.uniformMatrix4fv(viewLocation, false, lookAt(position, target));
+      gl.uniformMatrix4fv(modelLocation, false, identityMatrix());
+      if (groundMesh) drawMesh(gl, groundMesh);
+      if (grassMesh) drawMesh(gl, grassMesh);
+      drawMesh(gl, computerBodyMesh);
+      drawMesh(gl, computerScreenMesh);
+      drawMesh(gl, computerStandMesh);
+      drawMesh(gl, computerBaseMesh);
+      drawMesh(gl, computerKeyboardMesh);
+      gl.uniformMatrix4fv(modelLocation, false, translationMatrix(0, 1.25, 0.245));
+      drawMesh(gl, computerLogoMesh);
+      for (const placedItem of placedItems) {
+        const itemModel = itemModels.get(placedItem.item);
+        if (!itemModel) continue;
+        gl.uniformMatrix4fv(
+          modelLocation,
+          false,
+          translationMatrix(placedItem.position[0], placedItem.position[1], placedItem.position[2]),
+        );
+        drawMesh(gl, itemModel);
+      }
+      const walkingBob = pausedRef.current ? 0 : Math.abs(Math.sin(time * 0.008)) * 0.045;
+      if (mobAlive) {
+        gl.uniformMatrix4fv(modelLocation, false, translationMatrix(mobPosition[0], walkingBob, mobPosition[2]));
+        drawMesh(gl, mobMesh);
+      }
+      if (tokenActive) {
+        const tokenBob = Math.sin(time * 0.0035) * 0.1;
+        gl.uniformMatrix4fv(
+          modelLocation,
+          false,
+          translationRotationYMatrix(tokenPosition[0], tokenPosition[1] + tokenBob, tokenPosition[2], time * 0.0018),
+        );
+        drawMesh(gl, tokenMesh);
+        drawMesh(gl, tokenLogoMesh);
+      }
+
+      // Render the first-person hand in camera space so it stays on screen.
+      const punchTime = Math.min(Math.max((time - punchStartedAt) / 240, 0), 1);
+      const punchAmount = punchTime < 1 ? Math.sin(punchTime * Math.PI) : 0;
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(viewLocation, false, identityMatrix());
+      const equippedItem = HOTBAR_ITEMS[selectedSlotRef.current];
+      if (equippedItem) {
+        const itemModel = itemModels.get(equippedItem);
+        if (itemModel) {
+          gl.uniformMatrix4fv(modelLocation, false, translationMatrix(0.67, -0.52, -2.05));
+          drawMesh(gl, itemModel);
+        }
+      } else {
+        gl.uniformMatrix4fv(
+          modelLocation,
+          false,
+          translationMatrix(0.56 - punchAmount * 0.14, -0.84 + punchAmount * 0.1, -1.15 - punchAmount * 0.42),
+        );
+        drawMesh(gl, handMesh);
+      }
+      animationFrame = window.requestAnimationFrame(frame);
+    };
+
+    animationFrame = window.requestAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(animationFrame);
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+      window.removeEventListener("blur", clearKeys);
+      document.removeEventListener("mousemove", handleMouseMove);
+      document.removeEventListener("pointerlockchange", handlePointerLock);
+      canvas.removeEventListener("pointerdown", handleCanvasPointerDown);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      if (groundMesh) gl.deleteBuffer(groundMesh.buffer);
+      if (grassMesh) gl.deleteBuffer(grassMesh.buffer);
+      gl.deleteBuffer(mobMesh.buffer);
+      gl.deleteBuffer(handMesh.buffer);
+      gl.deleteBuffer(tokenMesh.buffer);
+      gl.deleteBuffer(tokenLogoMesh.buffer);
+      gl.deleteBuffer(computerBodyMesh.buffer);
+      gl.deleteBuffer(computerScreenMesh.buffer);
+      gl.deleteBuffer(computerStandMesh.buffer);
+      gl.deleteBuffer(computerBaseMesh.buffer);
+      gl.deleteBuffer(computerKeyboardMesh.buffer);
+      gl.deleteBuffer(computerLogoMesh.buffer);
+      for (const model of itemModels.values()) gl.deleteBuffer(model.buffer);
+      gl.deleteProgram(program);
+    };
+  }, []);
+
+  return (
+    <section className={`game-shell ${paused ? "is-paused" : "is-playing"}${mouseCaptured ? " is-captured" : ""}`} aria-label="Endless Grasslands game">
+      <canvas ref={canvasRef} className="game-canvas" aria-label="3D grasslands game canvas" tabIndex={0} />
+      {!error && !paused && !chatOpen && <div className="crosshair" aria-hidden="true" />}
+      {!error && activeMod && !chatOpen && (
+        <div className="active-mod"><strong>MOD: {activeMod.name}</strong>{activeMod.announcement && <span>{activeMod.announcement}</span>}</div>
+      )}
+      {!error && (
+        <div className="token-counter" aria-label={`${tokenCount} API tokens`}>
+          <span className="token-icon" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4">
+                <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" />
+                <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(60 16 16)" />
+                <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(120 16 16)" />
+                <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(180 16 16)" />
+                <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(240 16 16)" />
+                <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(300 16 16)" />
+              </g>
+            </svg>
+          </span>
+          <span className="token-label">API Tokens</span>
+          <strong>{tokenCount}</strong>
+        </div>
+      )}
+      {!error && (
+        <div className="hotbar" role="group" aria-label="Hotbar inventory">
+          {Array.from({ length: 9 }, (_, index) => (
+            <div
+              className={`hotbar-slot${index === selectedSlot ? " is-selected" : ""}`}
+              aria-label={`Hotbar slot ${index + 1}${index === selectedSlot ? ", selected" : ""}${HOTBAR_ITEMS[index] ? `, ${HOTBAR_ITEMS[index].name}` : ""}`}
+              key={index}
+            >
+              <span>{index + 1}</span>
+              {HOTBAR_ITEMS[index] && (
+                <i className={`hotbar-item-icon ${HOTBAR_ITEMS[index].iconClass}`} aria-hidden="true" />
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {!error && selectedItem && (
+        <div className="item-stats" aria-label={`${selectedItem.name} attributes`}>
+          <strong>{selectedItem.name}</strong>
+          <span>Damage <b>{selectedItem.damage}</b></span>
+          <span>Strength <b>{selectedItem.strength}</b></span>
+          <span>Durability <b>{selectedItem.maxDurability} each</b></span>
+          <span>Size <b>{selectedItem.size.toFixed(1)}m</b></span>
+        </div>
+      )}
+      {!error && placedItemStatus && !paused && !chatOpen && (
+        <div className="placed-item-status">{placedItemStatus}</div>
+      )}
+      {!error && !paused && !chatOpen && (
+        <div className="controls" aria-hidden="true">
+          <kbd>W A S D</kbd><span>move</span><kbd>SPACE</kbd><span>jump</span><kbd>ESC</kbd><span>pause</span>
+        </div>
+      )}
+      {nearComputer && !paused && !chatOpen && !error && (
+        <div className="interaction-hint">Click the computer to use ChatGPT</div>
+      )}
+      {paused && !error && (
+        <button type="button" className="pause-screen" onClick={resumeGame}>
+          <span className="pause-card">
+            <strong>Game paused</strong>
+            <small>Click anywhere to resume</small>
+          </span>
+        </button>
+      )}
+      {chatOpen && !error && (
+        <div className="chat-overlay">
+          <section className="chat-panel" role="dialog" aria-modal="true" aria-label="ChatGPT world editor">
+            <header className="chat-header">
+              <span className="chat-logo" aria-hidden="true">
+                <svg viewBox="0 0 32 32">
+                  <g fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.4">
+                    <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" />
+                    <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(60 16 16)" />
+                    <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(120 16 16)" />
+                    <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(180 16 16)" />
+                    <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(240 16 16)" />
+                    <path d="M16 5c4-2.3 8.8.6 8.8 5.2v5.1l-4.4 2.6" transform="rotate(300 16 16)" />
+                  </g>
+                </svg>
+              </span>
+              <strong>ChatGPT</strong>
+              <button type="button" onClick={closeChat} aria-label="Close ChatGPT">×</button>
+            </header>
+
+            <div className="chat-content">
+              <h2>Tell ChatGPT how you want to change the world.</h2>
+              {messages.length > 0 && (
+                <div className="chat-messages" aria-live="polite">
+                  {messages.map((message, index) => (
+                    <div className={`chat-message is-${message.role}`} key={`${message.role}-${index}`}>
+                      <span>{message.role === "user" ? "You" : "ChatGPT"}</span>
+                      <p>{message.text}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {chatError && <p className="chat-error" role="alert">{chatError}</p>}
+            </div>
+
+            <form className="chat-composer" onSubmit={sendPrompt}>
+              <textarea
+                aria-label="World change prompt"
+                maxLength={1600}
+                onChange={(event) => setPrompt(event.target.value)}
+                placeholder="Describe the world you want to create..."
+                rows={3}
+                value={prompt}
+              />
+              <div className="chat-budget">
+                <span>Prompt cost: <strong>~{estimatedPromptTokens}</strong></span>
+                <span>Available after: <strong>{tokensAfterPrompt}</strong></span>
+              </div>
+              <button
+                type="submit"
+                disabled={!prompt.trim() || isSending || estimatedPromptTokens > tokenCount}
+              >
+                {isSending ? "Thinking…" : "Send to ChatGPT"}
+              </button>
+              {estimatedPromptTokens > tokenCount && prompt.trim() && (
+                <small>Collect more API tokens from mobs to send this prompt.</small>
+              )}
+            </form>
+          </section>
+        </div>
+      )}
+      {error && (
+        <div className="error-screen" role="alert">
+          <div className="error-card"><h1>WebGL unavailable</h1><p>{error}</p></div>
+        </div>
+      )}
+    </section>
+  );
+}

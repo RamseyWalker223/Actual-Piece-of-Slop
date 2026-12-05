@@ -1,0 +1,17 @@
+/build/
+/.next/
+/node_modules/
+*.tsbuildinfo
+.DS_Store
+.env*
+!.env.example
+mods/patches/*.before.tsx
+data/*.tmp
+
+# Common C/C++ build products
+*.o
+*.obj
+*.dylib
+*.so
+*.dll
+*.exe

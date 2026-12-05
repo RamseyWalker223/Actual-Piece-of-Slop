@@ -1,0 +1,70 @@
+{
+  "name": "Playable Starburst Bomb",
+  "summary": "Slot 4 now shows the bomb’s actual 3D model. Select it and click to throw up to 10 meters. The bomb detonates on mob contact or after its 2.2-second fuse, dealing 100 damage to mobs and placed objects within 4 meters. A close blast can also hurt the player.",
+  "edits": [
+    {
+      "search": "const BLAST_RADIUS = 4;",
+      "replace": "const BLAST_RADIUS = 4;\nconst THROW_RANGE = 10;"
+    },
+    {
+      "search": "    const r = size / 2, vertices: number[] = [];\n    appendBox(vertices, [-0.09, r - 0.03, -0.09]",
+      "replace": "    const r = size / 2, vertices: number[] = [];\n    for (let i = 0; i < 24; i += 1) {\n      const a = i * Math.PI / 12, b = (i + 1) * Math.PI / 12;\n      const rim = (angle: number, y: number): Vec3 => [Math.cos(angle) * (r + 0.009), y, Math.sin(angle) * (r + 0.009)];\n      const gold: Vec3 = [0.88 + 0.1 * Math.cos(a), 0.59, 0.15];\n      for (const p of [rim(a, -0.034), rim(b, -0.034), rim(b, 0.034), rim(a, -0.034), rim(b, 0.034), rim(a, 0.034)]) pushVertex(vertices, p, gold);\n    }\n    appendBox(vertices, [-0.09, r - 0.03, -0.09]"
+    },
+    {
+      "search": "  const canvasRef = useRef<HTMLCanvasElement>(null);",
+      "replace": "  const canvasRef = useRef<HTMLCanvasElement>(null);\n  const bombIconRef = useRef<HTMLCanvasElement>(null);"
+    },
+    {
+      "search": "    const gl = canvas.getContext(\"webgl\", { antialias: true, alpha: false });",
+      "replace": "    const gl = canvas.getContext(\"webgl\", { antialias: true, alpha: true });"
+    },
+    {
+      "search": "    let flightTime = 0;",
+      "replace": "    let flightTime = 0;\n    let flyerHealth = 100;\n    let flyerRespawnIn = 0;"
+    },
+    {
+      "search": "      flightTime -= dt;",
+      "replace": "      if (flyerHealth <= 0) {\n        flyerRespawnIn -= dt;\n        if (flyerRespawnIn <= 0) { flyerHealth = 100; resetFlight(); }\n        return;\n      }\n      flightTime -= dt;"
+    },
+    {
+      "search": "    const bombs: Array<{ position: Vec3; velocity: Vec3; fuse: number; stuck: boolean }> = [];\n    const bursts: Array<{ position: Vec3; age: number }> = [];\n    const burstDuration = 0.38;\n    const updateBombs = (dt: number) => {\n      for (let i = bursts.length - 1; i >= 0; i -= 1) {\n        bursts[i].age += dt;\n        if (bursts[i].age >= burstDuration) bursts.splice(i, 1);\n      }\n      const radius = BOMB_ITEM.size / 2;\n      for (let i = bombs.length - 1; i >= 0; i -= 1) {\n        const bomb = bombs[i];\n        if (!bomb.stuck) {\n          bomb.velocity[1] -= GRAVITY * dt;\n          const next: Vec3 = [bomb.position[0] + bomb.velocity[0] * dt, bomb.position[1] + bomb.velocity[1] * dt, bomb.position[2] + bomb.velocity[2] * dt];\n          const blocked = placedItems.some(({ item, position: center }) => {\n            const offset = subtract(next, center), half = item.size / 2;\n            return item === GREEN_BLOCK_ITEM\n              ? Math.hypot(...offset.map((v) => Math.max(0, Math.abs(v) - half))) <= radius\n              : Math.hypot(...offset) <= radius + half;\n          });\n          if (!blocked) {\n            next[1] = Math.max(radius, next[1]);\n            bomb.position = next;\n          }\n          bomb.stuck = blocked || next[1] <= radius;\n        }\n        bomb.fuse -= dt;\n        if (bomb.fuse > 0) continue;\n        bombs.splice(i, 1);\n        bursts.push({ position: bomb.position, age: 0 });\n        const inBlast = (point: Vec3) => Math.hypot(...subtract(point, bomb.position)) <= BLAST_RADIUS;\n        for (let j = placedItems.length - 1; j >= 0; j -= 1) {\n          const placed = placedItems[j];\n          if (!inBlast(placed.position)) continue;\n          placed.durability -= BOMB_ITEM.damage;\n          if (placed.durability <= 0) placedItems.splice(j, 1);\n        }\n        if (mobAlive && inBlast([mobPosition[0], mobPosition[1] + 0.9, mobPosition[2]])) {\n          mobHealth -= BOMB_ITEM.damage;\n          if (mobHealth <= 0) defeatMob();\n        }\n        if (inBlast(flyer)) resetFlight();\n        if (inBlast([position[0], position[1] - EYE_HEIGHT / 2, position[2]])) damagePlayer(25);\n      }\n    };",
+      "replace": "    const bombs: Array<{ position: Vec3; velocity: Vec3; fuse: number; airTime: number }> = [];\n    const bursts: Array<{ position: Vec3; age: number }> = [];\n    const burstDuration = 0.48;\n    const bombRadius = BOMB_ITEM.size / 2;\n    const throwBomb = () => {\n      if (bombs.length >= 8) { setPlacedItemStatus(\"Wait for a bomb to detonate\"); return; }\n      const lift = 3.8 + 6 * Math.sin(pitch);\n      // Solve for touchdown, then cap horizontal travel for this launch height.\n      const airTime = (lift + Math.sqrt(lift * lift + 2 * GRAVITY * Math.max(0, position[1] - bombRadius))) / GRAVITY;\n      const speed = Math.cos(pitch) * Math.min(18, THROW_RANGE / Math.max(0.001, airTime));\n      bombs.push({ position: [...position], velocity: [Math.cos(yaw) * speed, lift, Math.sin(yaw) * speed], fuse: BOMB_FUSE, airTime });\n      setPlacedItemStatus(null);\n    };\n    const itemGap = (point: Vec3, placed: PlacedItem) => {\n      const d = subtract(point, placed.position), r = placed.item.size / 2;\n      return placed.item === GREEN_BLOCK_ITEM\n        ? Math.hypot(Math.max(0, Math.abs(d[0]) - r), Math.max(0, Math.abs(d[1]) - r), Math.max(0, Math.abs(d[2]) - r))\n        : Math.max(0, Math.hypot(...d) - r);\n    };\n    const mobGap = (point: Vec3) => {\n      const [x, y, z] = subtract(point, mobPosition);\n      return Math.hypot(Math.max(0, Math.hypot(x, z) - 0.55), Math.max(0, -y, y - 1.8));\n    };\n    const flyerGap = (point: Vec3) => Math.max(0, Math.hypot(...subtract(point, flyer)) - 0.75);\n    const updateBombs = (dt: number) => {\n      for (let i = bursts.length - 1; i >= 0; i -= 1) {\n        bursts[i].age += dt;\n        if (bursts[i].age >= burstDuration) bursts.splice(i, 1);\n      }\n      for (let i = bombs.length - 1; i >= 0; i -= 1) {\n        const bomb = bombs[i];\n        const steps = Math.max(1, Math.ceil(Math.hypot(...bomb.velocity) * dt / (bombRadius / 2)));\n        for (let s = 0; s < steps && bomb.airTime > 0; s += 1) {\n          const h = Math.min(dt / steps, bomb.airTime);\n          const [x, y, z] = bomb.position, [vx, vy, vz] = bomb.velocity;\n          const next: Vec3 = [x + vx * h, Math.max(bombRadius, y + vy * h - GRAVITY * h * h / 2), z + vz * h];\n          if (placedItems.some((placed) => itemGap(next, placed) <= bombRadius)) { bomb.airTime = 0; break; }\n          bomb.position = next;\n          bomb.velocity[1] -= GRAVITY * h;\n          bomb.airTime -= h;\n          if ((mobAlive && mobGap(next) <= bombRadius) || (flyerHealth > 0 && flyerGap(next) <= bombRadius)) { bomb.fuse = 0; break; }\n        }\n        bomb.fuse -= dt;\n        if (bomb.fuse > 0) continue;\n        bombs.splice(i, 1);\n        bursts.push({ position: bomb.position, age: 0 });\n        const hits: string[] = [];\n        let objectsHit = 0;\n        for (let j = placedItems.length - 1; j >= 0; j -= 1) {\n          const placed = placedItems[j];\n          if (itemGap(bomb.position, placed) > BLAST_RADIUS) continue;\n          objectsHit += 1;\n          placed.durability -= BOMB_ITEM.damage;\n          if (placed.durability <= 0) placedItems.splice(j, 1);\n        }\n        if (objectsHit) hits.push(`${objectsHit} placed object${objectsHit === 1 ? '' : 's'} hit`);\n        if (mobAlive && mobGap(bomb.position) <= BLAST_RADIUS) {\n          mobHealth -= BOMB_ITEM.damage;\n          if (mobHealth <= 0) defeatMob();\n          hits.push(mobAlive ? 'mob hit' : 'mob defeated');\n        }\n        if (flyerHealth > 0 && flyerGap(bomb.position) <= BLAST_RADIUS) {\n          flyerHealth = Math.max(0, flyerHealth - BOMB_ITEM.damage);\n          if (flyerHealth === 0) { flyerRespawnIn = 15; setDiveWarning(false); }\n          hits.push(flyerHealth === 0 ? 'Superman driven off' : 'Superman hit');\n        }\n        if (Math.hypot(bomb.position[0] - position[0], bomb.position[1] - position[1] + EYE_HEIGHT / 2, bomb.position[2] - position[2]) <= BLAST_RADIUS) damagePlayer(25);\n        if (hits.length) setPlacedItemStatus(`Starburst: ${hits.join(', ')}`);\n      }\n    };"
+    },
+    {
+      "search": "    gl.enable(gl.DEPTH_TEST);\n    gl.clearColor(SKY[0], SKY[1], SKY[2], 1);",
+      "replace": "    gl.enable(gl.DEPTH_TEST);\n    // Bake a transparent inventory portrait from the same mesh used in flight.\n    const icon = bombIconRef.current, iconModel = itemModels.get(BOMB_ITEM);\n    if (icon && iconModel) {\n      const size = Math.min(icon.width, canvas.width, canvas.height);\n      gl.viewport(0, 0, size, size);\n      gl.clearColor(0, 0, 0, 0);\n      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);\n      gl.uniformMatrix4fv(projectionLocation, false, perspective(Math.PI / 4, 1, 0.05, 8));\n      gl.uniformMatrix4fv(viewLocation, false, lookAt([0.55, 0.42, 1], [0, 0.09, 0]));\n      gl.uniformMatrix4fv(modelLocation, false, identityMatrix());\n      drawMesh(gl, iconModel);\n      icon.getContext(\"2d\")?.drawImage(canvas, 0, canvas.height - size, size, size, 0, 0, icon.width, icon.height);\n    }\n    gl.clearColor(SKY[0], SKY[1], SKY[2], 1);"
+    },
+    {
+      "search": "        const toComputerX = -position[0];",
+      "replace": "        const equippedItem = HOTBAR_ITEMS[selectedSlotRef.current];\n        if (equippedItem === BOMB_ITEM) {\n          if (stateReady) { punchStartedAt = performance.now(); throwBomb(); }\n          else setPlacedItemStatus(\"Loading world…\");\n          captureMouse();\n          return;\n        }\n        const toComputerX = -position[0];"
+    },
+    {
+      "search": "        const equippedItem = HOTBAR_ITEMS[selectedSlotRef.current];\n        punchStartedAt = performance.now();\n        if (equippedItem === BOMB_ITEM) {\n          if (stateReady && bombs.length < 8) {\n            const speed = 9;\n            bombs.push({ position: [...position], velocity: [Math.cos(yaw) * Math.cos(pitch) * speed, Math.sin(pitch) * speed + 2.5, Math.sin(yaw) * Math.cos(pitch) * speed], fuse: BOMB_FUSE, stuck: false });\n            setPlacedItemStatus(null);\n          }\n          captureMouse();\n          return;\n        }",
+      "replace": "        punchStartedAt = performance.now();"
+    },
+    {
+      "search": "      drawMesh(gl, supermanMesh);",
+      "replace": "      if (flyerHealth > 0) drawMesh(gl, supermanMesh);"
+    },
+    {
+      "search": ".hotbar-item-icon.starburst-bomb{border-radius:50%;background:radial-gradient(circle at 32% 28%,#a09aca,#423e69 43%,#191624 82%);box-shadow:0 2px 4px #15101e}.hotbar-item-icon.starburst-bomb::after{content:\"\";position:absolute;top:-18%;left:62%;width:17%;height:30%;transform:rotate(24deg);border-radius:2px;background:linear-gradient(#ffbf4b 32%,#f1dc96 33% 65%,#aa762e 66%)}",
+      "replace": ".hotbar-item-icon.starburst-bomb{width:82%;height:82%;filter:drop-shadow(0 2px 2px #15101e)}.game-shell.is-playing:not(.is-captured) .hotbar-slot:not(:disabled){pointer-events:auto;cursor:pointer}"
+    },
+    {
+      "search": "            <div\n              className={`hotbar-slot${index === selectedSlot ? \" is-selected\" : \"\"}`}",
+      "replace": "            <button\n              type=\"button\"\n              aria-pressed={index === selectedSlot}\n              disabled={paused || chatOpen || health === 0}\n              onClick={() => { selectedSlotRef.current = index; setSelectedSlot(index); canvasRef.current?.focus(); }}\n              className={`hotbar-slot${index === selectedSlot ? \" is-selected\" : \"\"}`}"
+    },
+    {
+      "search": "              {HOTBAR_ITEMS[index] && (\n                <i className={`hotbar-item-icon ${HOTBAR_ITEMS[index].iconClass}`} aria-hidden=\"true\" />\n              )}\n            </div>",
+      "replace": "              {HOTBAR_ITEMS[index] === BOMB_ITEM ? (\n                <canvas ref={bombIconRef} width={96} height={96} className=\"hotbar-item-icon starburst-bomb\" aria-hidden=\"true\" />\n              ) : HOTBAR_ITEMS[index] && (\n                <i className={`hotbar-item-icon ${HOTBAR_ITEMS[index].iconClass}`} aria-hidden=\"true\" />\n              )}\n            </button>"
+    },
+    {
+      "search": "            <span>Click to throw</span><span>Fuse <b>{BOMB_FUSE}s</b></span><span>Blast <b>{BLAST_RADIUS}m</b></span>",
+      "replace": "            <span>Click to throw · up to <b>{THROW_RANGE}m</b></span><span>Fuse <b>{BOMB_FUSE}s</b></span><span>Blast <b>{BLAST_RADIUS}m</b></span><span>Damage <b>{BOMB_ITEM.damage}</b></span>"
+    },
+    {
+      "search": "        <div className=\"interaction-hint\">Click the computer to use ChatGPT</div>",
+      "replace": "        <div className=\"interaction-hint\">{selectedItem === BOMB_ITEM ? \"Switch slots to use the computer\" : \"Click the computer to use ChatGPT\"}</div>"
+    }
+  ]
+}

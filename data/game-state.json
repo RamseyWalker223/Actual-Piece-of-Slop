@@ -1,0 +1,525 @@
+{
+  "tokens": 404,
+  "health": 100,
+  "player": {
+    "position": [
+      0,
+      1.72,
+      5
+    ],
+    "yaw": -1.2495390478833241,
+    "pitch": -0.1532
+  },
+  "placedItems": [
+    {
+      "item": "Green Block",
+      "position": [
+        14.281427636539892,
+        0.5,
+        6.506311569819239
+      ],
+      "durability": 28
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        16.176823652941007,
+        0.5,
+        6.729734906329518
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        1.5,
+        0.5,
+        10.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        0.5,
+        0.5,
+        10.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        1.5,
+        1.5,
+        10.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        1.5,
+        2.5,
+        10.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        3.5,
+        0.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        2.5,
+        0.5,
+        5.5
+      ],
+      "durability": 60
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        2.5,
+        1.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        3.5,
+        1.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        3.5,
+        0.5,
+        4.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        3.5,
+        1.5,
+        4.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        1.5,
+        0.5,
+        6.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        1.5,
+        1.5,
+        6.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        1.5,
+        2.5,
+        6.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        2.5,
+        2.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        3.5,
+        2.5,
+        4.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -5.5,
+        0.5,
+        3.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -5.5,
+        0.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -3.5,
+        0.5,
+        8.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -6.5,
+        0.5,
+        -0.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -6.5,
+        0.5,
+        1.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -4.5,
+        0.5,
+        7.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -5.5,
+        0.5,
+        6.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -2.5,
+        0.5,
+        11.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -2.5,
+        0.5,
+        10.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -3.5,
+        0.5,
+        9.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -4.5,
+        0.5,
+        4.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -6.5,
+        0.5,
+        -1.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -6.5,
+        0.5,
+        0.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Fence",
+      "position": [
+        -6.5,
+        0.5,
+        2.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -2.5,
+        0.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -4.5,
+        0.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -4.5,
+        0.5,
+        6.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -3.5,
+        0.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -3.5,
+        1.5,
+        5.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -5.5,
+        0.5,
+        2.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -5.5,
+        1.5,
+        2.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -5.5,
+        2.5,
+        2.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -5.5,
+        0.5,
+        1.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -5.5,
+        1.5,
+        1.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -7.5,
+        0.5,
+        1.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -7.5,
+        0.5,
+        0.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -7.5,
+        1.5,
+        0.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -8.5,
+        0.5,
+        0.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -7.5,
+        2.5,
+        0.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -7.5,
+        1.5,
+        1.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -7.5,
+        2.5,
+        1.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -6.5,
+        1.5,
+        0.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -6.5,
+        1.5,
+        2.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -5.5,
+        3.5,
+        2.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        -6.5,
+        3.5,
+        2.5
+      ],
+      "durability": 100
+    },
+    {
+      "item": "Green Block",
+      "position": [
+        3.5,
+        0.5,
+        -5.5
+      ],
+      "durability": 100
+    }
+  ],
+  "mob": {
+    "alive": false,
+    "health": -2,
+    "position": [
+      1.9966498602220017,
+      0,
+      -1.9238785078162202
+    ]
+  },
+  "tokenDrop": {
+    "active": false,
+    "position": [
+      1.9966498602220017,
+      0.5,
+      -1.9238785078162202
+    ]
+  },
+  "inventory": [
+    "Iron Axe",
+    "Steel Sword"
+  ],
+  "hotbar": [
+    "Green Block",
+    "AK-47",
+    "Red Sphere",
+    "Starburst Bomb",
+    null,
+    null,
+    null,
+    "Fence",
+    null
+  ],
+  "updatedAt": "2026-12-05T22:52:55.446Z"
+}

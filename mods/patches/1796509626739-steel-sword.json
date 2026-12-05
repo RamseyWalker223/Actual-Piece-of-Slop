@@ -1,0 +1,34 @@
+{
+  "name": "Steel Sword",
+  "summary": "Adds a Steel Sword that damages mobs, Superman, and placed objects. Find it in the inventory catalog or in hotbar slot 6 on a new save. Existing saves receive it in a free hotbar or backpack slot when space is available.",
+  "edits": [
+    {
+      "search": "const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, null, null, null, null];\nconst ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM];",
+      "replace": "const SWORD_ITEM = new Item(\"Steel Sword\", 5, \"steel-sword-icon\", 18, 1, 1, 1, (gl) => {\n  const vertices: number[] = [];\n  appendBox(vertices, [-0.045, -0.28, -0.04], [0.045, -0.04, 0.04], [0.31, 0.16, 0.08]);\n  appendBox(vertices, [-0.065, -0.32, -0.055], [0.065, -0.26, 0.055], [0.78, 0.56, 0.22]);\n  appendBox(vertices, [-0.17, -0.06, -0.055], [0.17, 0.015, 0.055], [0.78, 0.56, 0.22]);\n  appendBox(vertices, [-0.075, 0.015, -0.025], [0.075, 0.57, 0.025], [0.58, 0.69, 0.77]);\n  appendBox(vertices, [-0.018, 0.015, -0.029], [0.018, 0.57, 0.029], [0.86, 0.94, 1]);\n  const tip: Vec3 = [0, 0.72, 0];\n  const corners: Vec3[] = [[-0.075, 0.57, -0.025], [0.075, 0.57, -0.025], [0.075, 0.57, 0.025], [-0.075, 0.57, 0.025]];\n  for (let i = 0; i < corners.length; i += 1) {\n    for (const point of [corners[i], corners[(i + 1) % corners.length], tip]) pushVertex(vertices, point, [0.73, 0.83, 0.9]);\n  }\n  return uploadMesh(gl, null, vertices, gl.TRIANGLES);\n});\nconst SWORD_REACH = 2.8;\nconst SWORD_SWING_MS = 360;\nconst HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, SWORD_ITEM, null, null, null];\nconst ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, SWORD_ITEM];"
+    },
+    {
+      "search": "    let tracer: Mesh | null = null;",
+      "replace": "    let swordSwungAt = -Infinity;\n    const swingSword = () => {\n      const now = performance.now();\n      if (now - swordSwungAt < SWORD_SWING_MS) return;\n      swordSwungAt = now;\n      const direction: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];\n      for (let distance = 0.04; distance <= SWORD_REACH; distance += 0.04) {\n        const point: Vec3 = [position[0] + direction[0] * distance, position[1] + direction[1] * distance, position[2] + direction[2] * distance];\n        if (point[1] < 0) break;\n        const index = placedItems.findIndex((placed) => itemGap(point, placed) <= 0.06);\n        if (index >= 0) {\n          const placed = placedItems[index];\n          placed.durability = Math.max(0, placed.durability - SWORD_ITEM.damage);\n          if (placed.durability === 0) placedItems.splice(index, 1);\n          setPlacedItemStatus(placed.durability === 0 ? `${placed.item.name} broken` : `${placed.item.name}: ${placed.durability}/${placed.item.maxDurability} durability`);\n          return;\n        }\n        if (mobAlive && mobGap(point) <= 0.06) {\n          mobHealth = Math.max(0, mobHealth - SWORD_ITEM.damage);\n          if (mobHealth === 0) defeatMob();\n          setPlacedItemStatus(mobAlive ? \"Mob hit\" : \"Mob defeated\");\n          return;\n        }\n        if (flyerHealth > 0 && flyerGap(point) <= 0.06) {\n          flyerHealth = Math.max(0, flyerHealth - SWORD_ITEM.damage);\n          if (flyerHealth === 0) { flyerRespawnIn = 15; setDiveWarning(false); }\n          setPlacedItemStatus(flyerHealth === 0 ? \"Superman driven off\" : \"Superman hit\");\n          return;\n        }\n      }\n      setPlacedItemStatus(null);\n    };\n    let tracer: Mesh | null = null;"
+    },
+    {
+      "search": "        if (equippedItem === RIFLE_ITEM) {\n          if (stateReady) fireRifle();",
+      "replace": "        if (equippedItem === SWORD_ITEM) {\n          if (stateReady) swingSword();\n          else setPlacedItemStatus(\"Loading world…\");\n          captureMouse();\n          return;\n        }\n        if (equippedItem === RIFLE_ITEM) {\n          if (stateReady) fireRifle();"
+    },
+    {
+      "search": "          gl.uniformMatrix4fv(modelLocation, false, equippedItem === RIFLE_ITEM\n            ? translationRotationYMatrix(0.32, -0.31, -0.83 + recoil, 0.28)\n            : translationMatrix(0.67, -0.52, -2.05));",
+      "replace": "          const model = equippedItem === RIFLE_ITEM\n            ? translationRotationYMatrix(0.32, -0.31, -0.83 + recoil, 0.28)\n            : translationMatrix(0.67, -0.52, -2.05);\n          if (equippedItem === SWORD_ITEM) {\n            const phase = Math.max(0, Math.min(1, (time - swordSwungAt) / SWORD_SWING_MS));\n            const swing = Math.sin(phase * Math.PI);\n            const angle = -0.28 + 1.9 * swing;\n            model[0] = model[5] = Math.cos(angle);\n            model[1] = Math.sin(angle);\n            model[4] = -model[1];\n            model[12] -= 0.23 * swing;\n            model[14] -= 0.25 * swing;\n          }\n          gl.uniformMatrix4fv(modelLocation, false, model);"
+    },
+    {
+      "search": "      {!error && !paused && !chatOpen && !inventoryOpen && health > 0 && <div className=\"crosshair\" aria-hidden=\"true\" />}",
+      "replace": "      <style>{`.game-shell i.steel-sword-icon{display:inline-block;width:28px;height:28px;flex-shrink:0;border-radius:0;background:linear-gradient(135deg,#e3f3ff 0 53%,#dba843 54% 68%,#8f512b 69%);clip-path:polygon(96% 4%,88% 32%,48% 72%,58% 82%,49% 91%,37% 79%,20% 96%,5% 83%,23% 66%,12% 55%,21% 46%,32% 57%,72% 17%)}`}</style>\n      {!error && !paused && !chatOpen && !inventoryOpen && health > 0 && <div className=\"crosshair\" aria-hidden=\"true\" />}"
+    },
+    {
+      "search": "          {selectedItem === RIFLE_ITEM ? <>",
+      "replace": "          {selectedItem === SWORD_ITEM ? <>\n            <span>Click to swing · <b>{SWORD_REACH}m</b> reach</span><span>Damage <b>{SWORD_ITEM.damage} per hit</b></span>\n          </> : selectedItem === RIFLE_ITEM ? <>"
+    },
+    {
+      "search": "(selectedItem === BOMB_ITEM || selectedItem === RIFLE_ITEM) ? \"Switch slots to use the computer\"",
+      "replace": "(selectedItem === BOMB_ITEM || selectedItem === RIFLE_ITEM || selectedItem === SWORD_ITEM) ? \"Switch slots to use the computer\""
+    }
+  ]
+}

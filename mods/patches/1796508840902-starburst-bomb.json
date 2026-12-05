@@ -1,0 +1,54 @@
+{
+  "name": "Starburst Bomb",
+  "summary": "Adds a reusable Starburst Bomb to hotbar slot 4. Press 4 and click to throw it. After a 2.2-second fuse, it bursts in a 4-meter radius, damaging nearby items and the mob. Step clear to avoid taking damage yourself.",
+  "edits": [
+    {
+      "search": "function makeSphere(gl: WebGLRenderingContext, radius: number, baseColor: Vec3): Mesh {\n  const vertices: number[] = [];",
+      "replace": "function makeSphere(gl: WebGLRenderingContext, radius: number, baseColor: Vec3, vertices: number[] = []): Mesh {"
+    },
+    {
+      "search": "const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, null, null, null, null, null, null];",
+      "replace": "const BOMB_FUSE = 2.2;\nconst BLAST_RADIUS = 4;\nconst BOMB_ITEM = new Item(\n  \"Starburst Bomb\", 3, \"starburst-bomb\", 100, 1, 1, 0.6,\n  (gl, size) => {\n    const r = size / 2, vertices: number[] = [];\n    appendBox(vertices, [-0.09, r - 0.03, -0.09], [0.09, r + 0.07, 0.09], [0.84, 0.56, 0.2]);\n    appendBox(vertices, [-0.025, r + 0.07, -0.025], [0.025, r + 0.16, 0.025], [1, 0.85, 0.35]);\n    appendBox(vertices, [-0.05, r + 0.15, -0.05], [0.05, r + 0.22, 0.05], [1, 0.42, 0.09]);\n    return makeSphere(gl, r, [0.18, 0.17, 0.3], vertices);\n  },\n);\nconst HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, null, null, null, null, null];\n\nfunction makeStarburst(gl: WebGLRenderingContext): Mesh {\n  const vertices: number[] = [];\n  const gold: Vec3 = [1, 0.83, 0.27], orange: Vec3 = [1, 0.39, 0.12];\n  for (let i = 0; i < 32; i += 1) {\n    const a = i * Math.PI / 16, b = (i + 1) * Math.PI / 16;\n    const point = (angle: number, r: number, y: number): Vec3 => [Math.cos(angle) * r, y, Math.sin(angle) * r];\n    const inner = point(a, 0.94, 0), outer = point(a, 1, 0.035);\n    const nextInner = point(b, 0.94, 0), nextOuter = point(b, 1, 0.035);\n    for (const p of [inner, outer, nextOuter, inner, nextOuter, nextInner]) pushVertex(vertices, p, gold);\n    const lift = random01(hashCell(i, 7));\n    pushVertex(vertices, point(a - 0.045, 0.32, lift * 0.3), orange);\n    pushVertex(vertices, point(a + 0.045, 0.32, lift * 0.3), orange);\n    pushVertex(vertices, point(a, 0.9 - lift * 0.4, lift * 0.85), gold);\n  }\n  return uploadMesh(gl, null, vertices, gl.TRIANGLES);\n}"
+    },
+    {
+      "search": "    const updateSuperman = (dt: number) => {",
+      "replace": "    const damagePlayer = (amount: number) => {\n      if (playerHealth === 0) return;\n      playerHealth = Math.max(0, playerHealth - amount);\n      setHealth(playerHealth);\n      if (playerHealth === 0) { respawnIn = 1.8; keys.clear(); }\n    };\n    const updateSuperman = (dt: number) => {"
+    },
+    {
+      "search": "        if (hit) {\n          playerHealth = Math.max(0, playerHealth - 25);\n          setHealth(playerHealth);\n          if (playerHealth === 0) { respawnIn = 1.8; keys.clear(); }\n        }",
+      "replace": "        if (hit) damagePlayer(25);"
+    },
+    {
+      "search": "    const saveGameState = async () => {",
+      "replace": "    const defeatMob = () => {\n      mobAlive = false;\n      tokenActive = true;\n      tokenPosition.splice(0, 3, mobPosition[0], 0.5, mobPosition[2]);\n    };\n    const starburstMesh = makeStarburst(gl);\n    const bombs: Array<{ position: Vec3; velocity: Vec3; fuse: number; stuck: boolean }> = [];\n    const bursts: Array<{ position: Vec3; age: number }> = [];\n    const burstDuration = 0.38;\n    const updateBombs = (dt: number) => {\n      for (let i = bursts.length - 1; i >= 0; i -= 1) {\n        bursts[i].age += dt;\n        if (bursts[i].age >= burstDuration) bursts.splice(i, 1);\n      }\n      const radius = BOMB_ITEM.size / 2;\n      for (let i = bombs.length - 1; i >= 0; i -= 1) {\n        const bomb = bombs[i];\n        if (!bomb.stuck) {\n          bomb.velocity[1] -= GRAVITY * dt;\n          const next: Vec3 = [bomb.position[0] + bomb.velocity[0] * dt, bomb.position[1] + bomb.velocity[1] * dt, bomb.position[2] + bomb.velocity[2] * dt];\n          const blocked = placedItems.some(({ item, position: center }) => {\n            const offset = subtract(next, center), half = item.size / 2;\n            return item === GREEN_BLOCK_ITEM\n              ? Math.hypot(...offset.map((v) => Math.max(0, Math.abs(v) - half))) <= radius\n              : Math.hypot(...offset) <= radius + half;\n          });\n          if (!blocked) {\n            next[1] = Math.max(radius, next[1]);\n            bomb.position = next;\n          }\n          bomb.stuck = blocked || next[1] <= radius;\n        }\n        bomb.fuse -= dt;\n        if (bomb.fuse > 0) continue;\n        bombs.splice(i, 1);\n        bursts.push({ position: bomb.position, age: 0 });\n        const inBlast = (point: Vec3) => Math.hypot(...subtract(point, bomb.position)) <= BLAST_RADIUS;\n        for (let j = placedItems.length - 1; j >= 0; j -= 1) {\n          const placed = placedItems[j];\n          if (!inBlast(placed.position)) continue;\n          placed.durability -= BOMB_ITEM.damage;\n          if (placed.durability <= 0) placedItems.splice(j, 1);\n        }\n        if (mobAlive && inBlast([mobPosition[0], mobPosition[1] + 0.9, mobPosition[2]])) {\n          mobHealth -= BOMB_ITEM.damage;\n          if (mobHealth <= 0) defeatMob();\n        }\n        if (inBlast(flyer)) resetFlight();\n        if (inBlast([position[0], position[1] - EYE_HEIGHT / 2, position[2]])) damagePlayer(25);\n      }\n    };\n\n    const saveGameState = async () => {"
+    },
+    {
+      "search": "        punchStartedAt = performance.now();\n\n        if (mobAlive) {",
+      "replace": "        punchStartedAt = performance.now();\n        if (equippedItem === BOMB_ITEM) {\n          if (stateReady && bombs.length < 8) {\n            const speed = 9;\n            bombs.push({ position: [...position], velocity: [Math.cos(yaw) * Math.cos(pitch) * speed, Math.sin(pitch) * speed + 2.5, Math.sin(yaw) * Math.cos(pitch) * speed], fuse: BOMB_FUSE, stuck: false });\n            setPlacedItemStatus(null);\n          }\n          captureMouse();\n          return;\n        }\n\n        if (mobAlive) {"
+    },
+    {
+      "search": "            if (mobHealth <= 0) {\n              mobAlive = false;\n              tokenActive = true;\n              tokenPosition[0] = mobPosition[0];\n              tokenPosition[1] = 0.5;\n              tokenPosition[2] = mobPosition[2];\n            }",
+      "replace": "            if (mobHealth <= 0) defeatMob();"
+    },
+    {
+      "search": "      if (!pausedRef.current && stateReady) updateSuperman(deltaTime);",
+      "replace": "      if (!pausedRef.current && stateReady) {\n        updateSuperman(deltaTime);\n        updateBombs(deltaTime);\n      }"
+    },
+    {
+      "search": "      const suitPose = translationRotationYMatrix(...flyer, Math.atan2(position[0] - flyer[0], position[2] - flyer[2]));",
+      "replace": "      const drawScaled = (mesh: Mesh, center: Vec3, scale: number) => {\n        const model = translationMatrix(...center);\n        model[0] = model[5] = model[10] = scale;\n        gl.uniformMatrix4fv(modelLocation, false, model);\n        drawMesh(gl, mesh);\n      };\n      const bombModel = itemModels.get(BOMB_ITEM);\n      if (bombModel) for (const bomb of bombs) {\n        const elapsed = BOMB_FUSE - bomb.fuse;\n        drawScaled(bombModel, bomb.position, 1 + 0.16 * Math.sin(4 * elapsed + 2 * elapsed * elapsed) ** 2);\n      }\n      for (const burst of bursts) {\n        const progress = burst.age / burstDuration;\n        drawScaled(starburstMesh, burst.position, BLAST_RADIUS * (1 - 0.94 * (1 - progress) ** 2));\n      }\n      const suitPose = translationRotationYMatrix(...flyer, Math.atan2(position[0] - flyer[0], position[2] - flyer[2]));"
+    },
+    {
+      "search": "      gl.deleteBuffer(supermanMesh.buffer);",
+      "replace": "      gl.deleteBuffer(starburstMesh.buffer);\n      gl.deleteBuffer(supermanMesh.buffer);"
+    },
+    {
+      "search": ".hotbar-item-icon.green-block{",
+      "replace": ".hotbar-item-icon.starburst-bomb{border-radius:50%;background:radial-gradient(circle at 32% 28%,#a09aca,#423e69 43%,#191624 82%);box-shadow:0 2px 4px #15101e}.hotbar-item-icon.starburst-bomb::after{content:\"\";position:absolute;top:-18%;left:62%;width:17%;height:30%;transform:rotate(24deg);border-radius:2px;background:linear-gradient(#ffbf4b 32%,#f1dc96 33% 65%,#aa762e 66%)}.hotbar-item-icon.green-block{"
+    },
+    {
+      "search": "          <span>Damage <b>{selectedItem.damage}</b></span>\n          <span>Strength <b>{selectedItem.strength}</b></span>\n          <span>Durability <b>{selectedItem.maxDurability} each</b></span>\n          <span>Size <b>{selectedItem.size.toFixed(1)}m</b></span>",
+      "replace": "          {selectedItem === BOMB_ITEM ? <>\n            <span>Click to throw</span><span>Fuse <b>{BOMB_FUSE}s</b></span><span>Blast <b>{BLAST_RADIUS}m</b></span>\n          </> : <>\n            <span>Damage <b>{selectedItem.damage}</b></span>\n            <span>Strength <b>{selectedItem.strength}</b></span>\n            <span>Durability <b>{selectedItem.maxDurability} each</b></span>\n            <span>Size <b>{selectedItem.size.toFixed(1)}m</b></span>\n          </>}"
+    }
+  ]
+}

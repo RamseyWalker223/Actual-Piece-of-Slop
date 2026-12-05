@@ -1,0 +1,42 @@
+{
+  "name": "AK-47",
+  "summary": "Adds a fictional AK-47 to hotbar slot 5 and the inventory catalog. Click to fire a visible tracer that damages the first enemy or placed object it hits.",
+  "edits": [
+    {
+      "search": "const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, null, null, null, null, null];\nconst ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM];",
+      "replace": "const RIFLE_ITEM = new Item(\"AK-47\", 4, \"ak47-icon\", 20, 1, 1, 0.9, (gl) => {\n  const vertices: number[] = [];\n  const metal: Vec3 = [0.13, 0.15, 0.17], wood: Vec3 = [0.55, 0.25, 0.09];\n  appendBox(vertices, [-0.06, -0.05, -0.22], [0.06, 0.06, 0.16], metal);\n  appendBox(vertices, [-0.04, -0.025, -0.58], [0.04, 0.035, -0.22], metal);\n  appendBox(vertices, [-0.055, -0.055, -0.39], [0.055, 0.035, -0.19], wood);\n  appendBox(vertices, [-0.045, -0.08, 0.15], [0.045, 0.035, 0.32], wood);\n  appendBox(vertices, [-0.035, -0.21, -0.1], [0.035, -0.045, 0.005], metal);\n  appendBox(vertices, [-0.03, -0.15, 0.06], [0.03, -0.04, 0.13], wood);\n  return uploadMesh(gl, null, vertices, gl.TRIANGLES);\n});\nconst HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, null, null, null, null];\nconst ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM];"
+    },
+    {
+      "search": "    const updateBombs = (dt: number) => {",
+      "replace": "    let tracer: Mesh | null = null;\n    let shotAt = -Infinity;\n    const fireRifle = () => {\n      const now = performance.now();\n      if (now - shotAt < 140) return;\n      shotAt = now;\n      const direction: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];\n      const end: Vec3 = [...position];\n      for (let distance = 0.1; distance <= 48; distance += 0.06) {\n        end[0] = position[0] + direction[0] * distance;\n        end[1] = position[1] + direction[1] * distance;\n        end[2] = position[2] + direction[2] * distance;\n        if (end[1] <= 0) break;\n        const index = placedItems.findIndex((placed) => itemGap(end, placed) <= 0.015);\n        if (index >= 0) {\n          const placed = placedItems[index];\n          placed.durability = Math.max(0, placed.durability - RIFLE_ITEM.damage);\n          setPlacedItemStatus(`${placed.item.name}: ${placed.durability}/${placed.item.maxDurability} durability`);\n          if (placed.durability === 0) placedItems.splice(index, 1);\n          break;\n        }\n        if (mobAlive && mobGap(end) <= 0.015) {\n          mobHealth = Math.max(0, mobHealth - RIFLE_ITEM.damage);\n          if (mobHealth === 0) defeatMob();\n          setPlacedItemStatus(mobAlive ? \"Mob hit\" : \"Mob defeated\");\n          break;\n        }\n        if (flyerHealth > 0 && flyerGap(end) <= 0.015) {\n          flyerHealth = Math.max(0, flyerHealth - RIFLE_ITEM.damage);\n          if (flyerHealth === 0) { flyerRespawnIn = 15; setDiveWarning(false); }\n          setPlacedItemStatus(flyerHealth === 0 ? \"Superman driven off\" : \"Superman hit\");\n          break;\n        }\n      }\n      const vertices: number[] = [];\n      pushVertex(vertices, [position[0] - 0.25 * Math.sin(yaw), position[1] - 0.23, position[2] + 0.25 * Math.cos(yaw)], [1, 0.72, 0.23]);\n      pushVertex(vertices, end, [1, 0.95, 0.65]);\n      tracer = uploadMesh(gl, tracer, vertices, gl.LINES);\n    };\n    const updateBombs = (dt: number) => {"
+    },
+    {
+      "search": "        if (equippedItem === BOMB_ITEM) {",
+      "replace": "        if (equippedItem === RIFLE_ITEM) {\n          if (stateReady) fireRifle();\n          else setPlacedItemStatus(\"Loading world…\");\n          captureMouse();\n          return;\n        }\n        if (equippedItem === BOMB_ITEM) {"
+    },
+    {
+      "search": "      // Render the first-person hand in camera space so it stays on screen.",
+      "replace": "      if (tracer && time - shotAt < 85) {\n        gl.uniformMatrix4fv(modelLocation, false, identityMatrix());\n        drawMesh(gl, tracer);\n      }\n\n      // Render the first-person hand in camera space so it stays on screen."
+    },
+    {
+      "search": "          gl.uniformMatrix4fv(modelLocation, false, translationMatrix(0.67, -0.52, -2.05));",
+      "replace": "          const recoil = equippedItem === RIFLE_ITEM ? 0.12 * Math.max(0, 1 - (time - shotAt) / 130) : 0;\n          gl.uniformMatrix4fv(modelLocation, false, equippedItem === RIFLE_ITEM\n            ? translationRotationYMatrix(0.32, -0.31, -0.83 + recoil, 0.28)\n            : translationMatrix(0.67, -0.52, -2.05));"
+    },
+    {
+      "search": "      gl.deleteBuffer(starburstMesh.buffer);",
+      "replace": "      if (tracer) gl.deleteBuffer(tracer.buffer);\n      gl.deleteBuffer(starburstMesh.buffer);"
+    },
+    {
+      "search": "      {!error && !paused && !chatOpen && !inventoryOpen && health > 0",
+      "replace": "      <style>{`.ak47-icon{display:inline-block;width:28px;height:20px;background:linear-gradient(90deg,#a26334 20%,#70808a 21% 51%,#a26334 52% 68%,#70808a 69%);clip-path:polygon(0 22%,24% 22%,24% 13%,75% 13%,75% 24%,100% 24%,100% 38%,68% 38%,60% 51%,68% 86%,56% 91%,47% 53%,39% 53%,34% 77%,24% 77%,28% 46%,0 60%)}`}</style>\n      {!error && !paused && !chatOpen && !inventoryOpen && health > 0"
+    },
+    {
+      "search": "          {selectedItem === BOMB_ITEM ? <>",
+      "replace": "          {selectedItem === RIFLE_ITEM ? <>\n            <span>Click to fire</span><span>Damage <b>{RIFLE_ITEM.damage} per hit</b></span>\n          </> : selectedItem === BOMB_ITEM ? <>"
+    },
+    {
+      "search": "selectedItem === BOMB_ITEM ? \"Switch slots to use the computer\"",
+      "replace": "(selectedItem === BOMB_ITEM || selectedItem === RIFLE_ITEM) ? \"Switch slots to use the computer\""
+    }
+  ]
+}
