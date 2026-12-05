@@ -12,7 +12,9 @@ const SKY: Vec3 = [0.45, 0.72, 0.94];
 type Vec3 = [number, number, number];
 type Mesh = { buffer: WebGLBuffer; vertexCount: number; mode: number };
 type ChatMessage = { role: "user" | "assistant"; text: string };
-type NetworkPlayer = { id: string; position: Vec3; yaw: number; pitch: number; updatedAt: number };
+type NetworkPlayer = { id: string; position: Vec3; yaw: number; pitch: number; health: number; tokens: number; heldItem: string | null; dead: boolean; updatedAt: number };
+type NetworkDrop = { id: string; position: Vec3; amount: number; createdAt: number };
+type NetworkAttack = { targetId: string; damage: number; nonce: string };
 type RuntimeMod = {
   name: string;
   announcement: string | null;
@@ -663,6 +665,11 @@ export default function GrasslandsGame() {
   const inventoryItemsRef = useRef<Item[]>([]);
   const localPlayerRef = useRef<{ position: Vec3; yaw: number; pitch: number }>({ position: [0, EYE_HEIGHT, 5], yaw: -Math.PI / 2, pitch: -0.14 });
   const remotePlayersRef = useRef<NetworkPlayer[]>([]);
+  const networkDropsRef = useRef<NetworkDrop[]>([]);
+  const pendingAttackRef = useRef<NetworkAttack | null>(null);
+  const networkCombatRef = useRef({ health: 100, respawn: false });
+  const networkSelfRef = useRef<{ health: number; tokens: number; dead: boolean } | null>(null);
+  const networkPoseRef = useRef<{ position: Vec3; yaw: number; pitch: number } | null>(null);
   const runtimeConfigRef = useRef<RuntimeConfig>({ skyColor: SKY, walkSpeed: WALK_SPEED, jumpSpeed: JUMP_SPEED, gravity: GRAVITY, mobSpeed: 2.2, tokenReward: 500 });
   const [paused, setPaused] = useState(false);
   const [mouseCaptured, setMouseCaptured] = useState(false);
@@ -837,15 +844,40 @@ export default function GrasslandsGame() {
       sending = true;
       try {
         const pose = localPlayerRef.current;
+        const equipped = hotbarItemsRef.current[selectedSlotRef.current];
+        const attack = pendingAttackRef.current;
+        pendingAttackRef.current = null;
         const response = await fetch("/api/multiplayer", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: playerId, position: pose.position, yaw: pose.yaw, pitch: pose.pitch }),
+          body: JSON.stringify({
+            id: playerId, position: pose.position, yaw: pose.yaw, pitch: pose.pitch,
+            health: networkCombatRef.current.health, tokens: tokenCountRef.current,
+            heldItem: equipped?.name ?? null,
+            inventory: inventoryItemsRef.current.map((item) => item.name),
+            hotbar: hotbarItemsRef.current.map((item) => item?.name ?? null),
+            respawn: networkCombatRef.current.respawn, attack,
+          }),
         });
         if (response.ok) {
-          const data = await response.json() as { players?: NetworkPlayer[] };
+          const data = await response.json() as { self?: NetworkPlayer & { inventory: string[]; hotbar: Array<string | null> }; sessionRestored?: boolean; players?: NetworkPlayer[]; drops?: NetworkDrop[] };
           remotePlayersRef.current = Array.isArray(data.players) ? data.players : [];
+          networkDropsRef.current = Array.isArray(data.drops) ? data.drops : [];
+          if (data.self) networkSelfRef.current = { health: data.self.health, tokens: data.self.tokens, dead: data.self.dead };
+          if (data.self && data.sessionRestored) {
+            networkPoseRef.current = { position: data.self.position, yaw: data.self.yaw, pitch: data.self.pitch };
+            const restoredInventory = data.self.inventory.map(itemByName).filter((item): item is Item => item !== null).slice(0, 27);
+            const restoredHotbar = Array.from({ length: 9 }, (_, index) => itemByName(data.self?.hotbar[index] ?? null));
+            const restoredNames = new Set([...restoredInventory.map((item) => item.name), ...restoredHotbar.flatMap((item) => item ? [item.name] : [])]);
+            for (const item of ITEM_CATALOG) if (!restoredNames.has(item.name)) {
+              const slot = restoredHotbar[item.hotbarSlot] === null ? item.hotbarSlot : restoredHotbar.findIndex((entry) => entry === null);
+              if (slot >= 0) restoredHotbar[slot] = item; else if (restoredInventory.length < 27) restoredInventory.push(item);
+            }
+            updateInventory(restoredInventory);
+            updateHotbar(restoredHotbar);
+          }
+          networkCombatRef.current.respawn = false;
           setOnlinePlayers(remotePlayersRef.current.length + 1);
-        }
+        } else if (attack) pendingAttackRef.current = attack;
       } catch { /* Reconnect automatically on the next presence tick. */ }
       finally { sending = false; }
     };
@@ -957,6 +989,7 @@ export default function GrasslandsGame() {
     const damagePlayer = (amount: number) => {
       if (playerHealth === 0) return;
       playerHealth = Math.max(0, playerHealth - amount);
+      networkCombatRef.current.health = playerHealth;
       setHealth(playerHealth);
       if (playerHealth === 0) { respawnIn = 1.8; keys.clear(); }
     };
@@ -968,7 +1001,7 @@ export default function GrasslandsGame() {
           yaw = -Math.PI / 2; pitch = -0.14;
           verticalSpeed = 0; jumpWasDown = false; keys.clear();
           fallbackTurnX = 0; fallbackTurnY = 0;
-          playerHealth = 100; setHealth(playerHealth);
+          playerHealth = 100; networkCombatRef.current.health = playerHealth; networkCombatRef.current.respawn = true; setHealth(playerHealth);
           setPlacedItemStatus(null);
           resetFlight();
         }
@@ -1031,6 +1064,23 @@ export default function GrasslandsGame() {
       return Math.hypot(Math.max(0, Math.hypot(x, z) - 0.55), Math.max(0, -y, y - 1.8));
     };
     const flyerGap = (point: Vec3) => Math.max(0, Math.hypot(...subtract(point, flyer)) - 0.75);
+    const hitNetworkPlayer = (range: number, damage: number): boolean => {
+      const direction: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
+      let nearest: { player: NetworkPlayer; distance: number } | null = null;
+      for (const remote of remotePlayersRef.current) {
+        if (remote.dead || remote.health <= 0) continue;
+        const center: Vec3 = [remote.position[0], remote.position[1] - EYE_HEIGHT + 0.95, remote.position[2]];
+        const offset = subtract(center, position);
+        const along = dot(offset, direction);
+        if (along <= 0 || along > range) continue;
+        const miss = Math.hypot(offset[0] - direction[0] * along, offset[1] - direction[1] * along, offset[2] - direction[2] * along);
+        if (miss <= 0.58 && (!nearest || along < nearest.distance)) nearest = { player: remote, distance: along };
+      }
+      if (!nearest) return false;
+      pendingAttackRef.current = { targetId: nearest.player.id, damage, nonce: crypto.randomUUID() };
+      setPlacedItemStatus(`Hit player for ${damage} damage`);
+      return true;
+    };
     let swordSwungAt = -Infinity;
     let axeSwungAt = -Infinity;
     const swingMelee = (item: Item) => {
@@ -1041,6 +1091,7 @@ export default function GrasslandsGame() {
       if (isAxe) axeSwungAt = now;
       else swordSwungAt = now;
       const direction: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
+      if (hitNetworkPlayer(reach, item.damage)) return;
       for (let distance = 0.04; distance <= reach; distance += 0.04) {
         const point: Vec3 = [position[0] + direction[0] * distance, position[1] + direction[1] * distance, position[2] + direction[2] * distance];
         if (point[1] < 0) break;
@@ -1074,6 +1125,7 @@ export default function GrasslandsGame() {
       if (now - shotAt < 140) return;
       shotAt = now;
       const direction: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
+      hitNetworkPlayer(48, RIFLE_ITEM.damage);
       const end: Vec3 = [...position];
       for (let distance = 0.1; distance <= 48; distance += 0.06) {
         end[0] = position[0] + direction[0] * distance;
@@ -1185,40 +1237,11 @@ export default function GrasslandsGame() {
       .then((response) => response.ok ? response.json() as Promise<PersistentGameState> : Promise.reject())
       .then((state) => {
         if (stopped) return;
-        playerHealth = typeof state.health === "number" && Number.isFinite(state.health) ? Math.max(0, Math.min(100, Math.round(state.health))) : 100;
-        setHealth(playerHealth);
-        if (playerHealth === 0) respawnIn = 1.8;
-        tokenCountRef.current = Math.max(0, state.tokens);
-        setTokenCount(tokenCountRef.current);
-        position.splice(0, 3, ...state.player.position);
-        yaw = state.player.yaw;
-        pitch = state.player.pitch;
         mobAlive = state.mob.alive;
         mobHealth = state.mob.health;
         mobPosition.splice(0, 3, ...state.mob.position);
         tokenActive = state.tokenDrop.active;
         tokenPosition.splice(0, 3, ...state.tokenDrop.position);
-        const restoredInventory = (state.inventory ?? []).map(itemByName).filter((item): item is Item => item !== null).slice(0, 27);
-        const restoredHotbar = state.hotbar
-          ? Array.from({ length: 9 }, (_, index) => itemByName(state.hotbar?.[index] ?? null))
-          : [...HOTBAR_ITEMS];
-        // Saved layouts predate newly generated items. Automatically grant each
-        // newly registered catalog item once instead of letting hydration hide it.
-        const restoredNames = new Set([
-          ...restoredInventory.map((item) => item.name),
-          ...restoredHotbar.flatMap((item) => item ? [item.name] : []),
-        ]);
-        for (const catalogItem of ITEM_CATALOG) {
-          if (restoredNames.has(catalogItem.name)) continue;
-          const preferredSlot = catalogItem.hotbarSlot;
-          const emptySlot = restoredHotbar[preferredSlot] === null
-            ? preferredSlot
-            : restoredHotbar.findIndex((item) => item === null);
-          if (emptySlot >= 0) restoredHotbar[emptySlot] = catalogItem;
-          else if (restoredInventory.length < 27) restoredInventory.push(catalogItem);
-        }
-        updateInventory(restoredInventory);
-        updateHotbar(restoredHotbar);
         placedItems.splice(0, placedItems.length, ...state.placedItems.map((saved) => {
           const item = itemByName(saved.item);
           return item ? { item, position: [...saved.position] as Vec3, durability: saved.durability, ...(saved.metadata ? { metadata: saved.metadata } : {}) } : null;
@@ -1410,6 +1433,11 @@ export default function GrasslandsGame() {
 
         punchStartedAt = performance.now();
 
+        if (hitNetworkPlayer(2.5, equippedItem?.damage ?? 4)) {
+          captureMouse();
+          return;
+        }
+
         if (mobAlive) {
           const toMobX = mobPosition[0] - position[0];
           const toMobZ = mobPosition[2] - position[2];
@@ -1545,6 +1573,29 @@ export default function GrasslandsGame() {
     const frame = (time: number) => {
       const deltaTime = Math.min((time - previousTime) / 1000, 0.05);
       previousTime = time;
+
+      const networkSelf = networkSelfRef.current;
+      networkSelfRef.current = null;
+      const networkPose = networkPoseRef.current;
+      networkPoseRef.current = null;
+      if (networkPose) {
+        position.splice(0, 3, ...networkPose.position);
+        yaw = networkPose.yaw;
+        pitch = networkPose.pitch;
+        verticalSpeed = 0;
+      }
+      if (networkSelf) {
+        if (networkSelf.tokens !== tokenCountRef.current) {
+          tokenCountRef.current = networkSelf.tokens;
+          setTokenCount(networkSelf.tokens);
+        }
+        if (networkSelf.health < playerHealth || (networkSelf.dead && playerHealth > 0)) {
+          playerHealth = networkSelf.health;
+          networkCombatRef.current.health = playerHealth;
+          setHealth(playerHealth);
+          if (playerHealth === 0) { respawnIn = 1.8; keys.clear(); }
+        }
+      }
 
       if (!pausedRef.current && stateReady) {
         updateSuperman(deltaTime);
@@ -1724,10 +1775,26 @@ export default function GrasslandsGame() {
       if (groundMesh) drawMesh(gl, groundMesh);
       if (grassMesh) drawMesh(gl, grassMesh);
       for (const remotePlayer of remotePlayersRef.current) {
+        if (remotePlayer.dead || remotePlayer.health <= 0) continue;
         gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(
           remotePlayer.position[0], remotePlayer.position[1] - EYE_HEIGHT, remotePlayer.position[2], -remotePlayer.yaw + Math.PI / 2,
         ));
         drawMesh(gl, playerSkinMesh);
+        const heldItem = itemByName(remotePlayer.heldItem);
+        if (heldItem) {
+          const rightX = -Math.sin(remotePlayer.yaw), rightZ = Math.cos(remotePlayer.yaw);
+          const heldModel = translationRotationYMatrix(
+            remotePlayer.position[0] + rightX * 0.47,
+            remotePlayer.position[1] - 0.64,
+            remotePlayer.position[2] + rightZ * 0.47,
+            -remotePlayer.yaw + Math.PI / 2,
+          );
+          heldModel[0] *= 0.72; heldModel[1] *= 0.72; heldModel[2] *= 0.72;
+          heldModel[4] *= 0.72; heldModel[5] *= 0.72; heldModel[6] *= 0.72;
+          heldModel[8] *= 0.72; heldModel[9] *= 0.72; heldModel[10] *= 0.72;
+          gl.uniformMatrix4fv(modelLocation, false, heldModel);
+          drawMesh(gl, getItemModel(heldItem));
+        }
       }
       gl.uniformMatrix4fv(modelLocation, false, identityMatrix());
       drawMesh(gl, computerBodyMesh);
@@ -1779,6 +1846,12 @@ export default function GrasslandsGame() {
           false,
           translationRotationYMatrix(tokenPosition[0], tokenPosition[1] + tokenBob, tokenPosition[2], time * 0.0018),
         );
+        drawMesh(gl, tokenMesh);
+        drawMesh(gl, tokenLogoMesh);
+      }
+      for (const drop of networkDropsRef.current) {
+        const tokenBob = Math.sin(time * 0.0035 + drop.createdAt) * 0.1;
+        gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(drop.position[0], drop.position[1] + tokenBob, drop.position[2], time * 0.0018));
         drawMesh(gl, tokenMesh);
         drawMesh(gl, tokenLogoMesh);
       }
