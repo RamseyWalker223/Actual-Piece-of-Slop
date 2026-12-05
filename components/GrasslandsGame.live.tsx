@@ -894,38 +894,21 @@ export default function GrasslandsGame() {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             id: playerId, position: pose.position, yaw: pose.yaw, pitch: pose.pitch,
-            health: networkCombatRef.current.health, tokens: tokenCountRef.current,
+            health: networkCombatRef.current.health,
             heldItem: equipped?.name ?? null,
-            inventory: inventoryItemsRef.current.map((item) => item.name),
-            hotbar: hotbarItemsRef.current.map((item) => item?.name ?? null),
-            respawn: networkCombatRef.current.respawn, attack,
+            dead: networkCombatRef.current.health <= 0,
           }),
         });
         if (response.ok) {
-          const data = await response.json() as { self?: NetworkPlayer & { inventory: string[]; hotbar: Array<string | null> }; sessionRestored?: boolean; players?: NetworkPlayer[]; drops?: NetworkDrop[] };
+          const data = await response.json() as { players?: NetworkPlayer[] };
           remotePlayersRef.current = Array.isArray(data.players) ? data.players : [];
-          networkDropsRef.current = Array.isArray(data.drops) ? data.drops : [];
-          if (data.self) networkSelfRef.current = { health: data.self.health, tokens: data.self.tokens, dead: data.self.dead };
-          if (data.self && data.sessionRestored) {
-            networkPoseRef.current = { position: data.self.position, yaw: data.self.yaw, pitch: data.self.pitch };
-            const restoredInventory = data.self.inventory.map(itemByName).filter((item): item is Item => item !== null).slice(0, 27);
-            const restoredHotbar = Array.from({ length: 9 }, (_, index) => itemByName(data.self?.hotbar[index] ?? null));
-            const restoredNames = new Set([...restoredInventory.map((item) => item.name), ...restoredHotbar.flatMap((item) => item ? [item.name] : [])]);
-            for (const item of ITEM_CATALOG) if (!restoredNames.has(item.name)) {
-              const slot = restoredHotbar[item.hotbarSlot] === null ? item.hotbarSlot : restoredHotbar.findIndex((entry) => entry === null);
-              if (slot >= 0) restoredHotbar[slot] = item; else if (restoredInventory.length < 27) restoredInventory.push(item);
-            }
-            updateInventory(restoredInventory);
-            updateHotbar(restoredHotbar);
-          }
-          networkCombatRef.current.respawn = false;
           setOnlinePlayers(remotePlayersRef.current.length + 1);
         } else if (attack) pendingAttackRef.current = attack;
       } catch { /* Reconnect automatically on the next presence tick. */ }
       finally { sending = false; }
     };
     void syncPlayers();
-    const timer = window.setInterval(syncPlayers, 300);
+    const timer = window.setInterval(syncPlayers, 125);
     return () => { stopped = true; window.clearInterval(timer); };
   }, []);
 
