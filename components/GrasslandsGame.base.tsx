@@ -20,6 +20,17 @@ const validSession = (value: BrowserSession) => Array.isArray(value.position) &&
   && value.position.every(Number.isFinite) && Number.isFinite(value.yaw) && Number.isFinite(value.pitch)
   && Number.isFinite(value.health) && Number.isFinite(value.tokens) && Array.isArray(value.inventory)
   && Array.isArray(value.hotbar) && value.hotbar.length === 9;
+async function reloadWhenDeployed(commit: string): Promise<void> {
+  if (!/^[a-f0-9]{40}$/i.test(commit)) return;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    await new Promise((resolve) => window.setTimeout(resolve, 4000));
+    try {
+      const response = await fetch(`/api/version?t=${Date.now()}`, { cache: "no-store" });
+      const version = await response.json() as { commit?: string };
+      if (version.commit === commit) { window.location.reload(); return; }
+    } catch {}
+  }
+}
 type RuntimeMod = {
   name: string;
   announcement: string | null;
@@ -609,12 +620,13 @@ export default function GrasslandsGame() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: trimmedPrompt }),
       });
-      const data = await response.json() as { reply?: string; error?: string };
+      const data = await response.json() as { reply?: string; error?: string; patchId?: string };
       if (!response.ok || !data.reply) throw new Error(data.error || "ChatGPT could not answer.");
 
       tokenCountRef.current = Math.max(0, tokenCountRef.current - estimatedPromptTokens);
       setTokenCount(tokenCountRef.current);
       setMessages((current) => [...current, { role: "assistant", text: data.reply as string }]);
+      if (data.patchId) void reloadWhenDeployed(data.patchId);
       window.dispatchEvent(new Event("mods-updated"));
     } catch (reason) {
       setChatError(reason instanceof Error ? reason.message : "ChatGPT could not answer.");

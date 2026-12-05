@@ -4,20 +4,42 @@ import path from "node:path";
 type OpenAIResponse = { output?: Array<{ content?: Array<{ type?: string; text?: string }> }>; output_text?: string; usage?: Record<string, number>; error?: { message?: string } };
 type SourceEdit = { search: string; replace: string };
 type GeneratedPatch = { name: string; summary: string; edits: SourceEdit[] };
+type GitHubFile = { content: string; encoding: string; sha: string };
+
+const liveSourcePath = "components/GrasslandsGame.live.tsx";
+const githubRepository = process.env.GITHUB_REPOSITORY || "RamseyWalker223/Actual-Piece-of-Slop";
+const githubBranch = process.env.GITHUB_BRANCH || "main";
 
 function responseText(data: OpenAIResponse): string {
   if (data.output_text?.trim()) return data.output_text.trim();
   return (data.output ?? []).flatMap((item) => item.content ?? []).filter((item) => item.type === "output_text" && item.text).map((item) => item.text).join("\n").trim();
 }
 
-async function sourceContext(): Promise<string> {
-  const live = await readFile(path.join(process.cwd(), "components", "GrasslandsGame.live.tsx"), "utf8");
-  return `--- ACTIVE GAME: components/GrasslandsGame.live.tsx ---\n${live}`;
+async function githubRequest(resource: string, init?: RequestInit): Promise<Response> {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new Error("Add GITHUB_TOKEN to the Vercel project with Contents read/write access.");
+  return fetch(`https://api.github.com${resource}`, {
+    ...init,
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "X-GitHub-Api-Version": "2026-03-10",
+      ...init?.headers,
+    },
+    cache: "no-store",
+  });
 }
 
-async function applyGeneratedPatch(patch: GeneratedPatch): Promise<string> {
-  const livePath = path.join(process.cwd(), "components", "GrasslandsGame.live.tsx");
-  const original = await readFile(livePath, "utf8");
+async function readProductionSource(): Promise<{ source: string; sha: string }> {
+  const response = await githubRequest(`/repos/${githubRepository}/contents/${liveSourcePath}?ref=${encodeURIComponent(githubBranch)}`);
+  if (!response.ok) throw new Error(`GitHub could not read the live source (${response.status}).`);
+  const file = await response.json() as GitHubFile;
+  if (file.encoding !== "base64" || !file.content || !file.sha) throw new Error("GitHub returned an invalid source file.");
+  return { source: Buffer.from(file.content.replace(/\s/g, ""), "base64").toString("utf8"), sha: file.sha };
+}
+
+function generateUpdatedSource(patch: GeneratedPatch, original: string): string {
   let updated = original;
   if (!Array.isArray(patch.edits) || patch.edits.length < 1 || patch.edits.length > 16) throw new Error("Invalid edit count.");
   for (const edit of patch.edits) {
@@ -27,7 +49,11 @@ async function applyGeneratedPatch(patch: GeneratedPatch): Promise<string> {
     updated = `${updated.slice(0, first)}${edit.replace}${updated.slice(first + edit.search.length)}`;
   }
   if (!updated.includes("export default function GrasslandsGame")) throw new Error("The generated game entry point is invalid.");
+  return updated;
+}
 
+async function applyLocalPatch(patch: GeneratedPatch, original: string, updated: string): Promise<string> {
+  const livePath = path.join(process.cwd(), liveSourcePath);
   const patchDirectory = path.join(process.cwd(), "mods", "patches");
   await mkdir(patchDirectory, { recursive: true });
   const id = `${Date.now()}-${patch.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "game-change"}`;
@@ -37,10 +63,22 @@ async function applyGeneratedPatch(patch: GeneratedPatch): Promise<string> {
   return id;
 }
 
+async function commitProductionPatch(patch: GeneratedPatch, updated: string, sha: string): Promise<string> {
+  const response = await githubRequest(`/repos/${githubRepository}/contents/${liveSourcePath}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      message: `AI world change: ${patch.name.slice(0, 72)}`,
+      content: Buffer.from(updated, "utf8").toString("base64"),
+      sha,
+      branch: githubBranch,
+    }),
+  });
+  const data = await response.json() as { commit?: { sha?: string }; message?: string };
+  if (!response.ok) throw new Error(data.message || `GitHub rejected the source update (${response.status}).`);
+  return data.commit?.sha || "committed";
+}
+
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV !== "development" && process.env.ENABLE_AI_SOURCE_EDITS !== "true") {
-    return Response.json({ error: "AI source editing is disabled outside development. Set ENABLE_AI_SOURCE_EDITS=true only on a trusted local server." }, { status: 403 });
-  }
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return Response.json({ error: "Add OPENAI_API_KEY to .env.local, then restart the development server." }, { status: 503 });
   let prompt = "";
@@ -48,7 +86,16 @@ export async function POST(request: Request) {
   catch { return Response.json({ error: "The request body must be valid JSON." }, { status: 400 }); }
   if (!prompt || prompt.length > 1600) return Response.json({ error: "Enter a prompt between 1 and 1,600 characters." }, { status: 400 });
 
-  const source = await sourceContext();
+  const production = process.env.NODE_ENV !== "development";
+  let source: string;
+  let sourceSha = "";
+  try {
+    if (production) ({ source, sha: sourceSha } = await readProductionSource());
+    else source = await readFile(path.join(process.cwd(), liveSourcePath), "utf8");
+  } catch (error) {
+    return Response.json({ error: error instanceof Error ? error.message : "The active game source could not be loaded." }, { status: 503 });
+  }
+  const sourceContext = `--- ACTIVE GAME: ${liveSourcePath} ---\n${source}`;
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -67,7 +114,7 @@ MANDATORY INTEGRATION CHECKLIST FOR EVERY NEW ITEM:
 8. Verify null/empty saved-state compatibility, existing-save migration, and strict TypeScript syntax. Do not merely define the item: trace registration -> saved-state restoration -> selection -> input -> simulation -> rendering -> cleanup.
 9. All placeable items must use the existing generic placedItems persistence path. Save the stable Item.name, position, durability, and optional JSON-safe metadata. Never add an item-specific positions array or special-case the game-state schema; data/block-positions.json must remain able to store future items without code changes.
 
-${source}` }] },
+${sourceContext}` }] },
         { role: "user", content: [{ type: "input_text", text: prompt }] },
       ],
       text: { format: { type: "json_schema", name: "source_patch", strict: true, schema: {
@@ -84,8 +131,14 @@ ${source}` }] },
   if (!response.ok) return Response.json({ error: data.error?.message || "The OpenAI request failed." }, { status: response.status });
   try {
     const generated = JSON.parse(responseText(data)) as GeneratedPatch;
-    const patchId = await applyGeneratedPatch(generated);
-    return Response.json({ reply: `${generated.summary}\n\nUpdated the live game source. Next.js is rebuilding it now.`, patchId, usage: data.usage ?? null });
+    const updated = generateUpdatedSource(generated, source);
+    const patchId = production
+      ? await commitProductionPatch(generated, updated, sourceSha)
+      : await applyLocalPatch(generated, source, updated);
+    const deploymentMessage = production
+      ? "Committed the change to GitHub. Vercel is rebuilding the game; refresh in about 15 seconds."
+      : "Updated the live game source. Next.js is rebuilding it now.";
+    return Response.json({ reply: `${generated.summary}\n\n${deploymentMessage}`, patchId, usage: data.usage ?? null });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? `The generated change was not applied: ${error.message}` : "The generated change could not be applied." }, { status: 422 });
   }

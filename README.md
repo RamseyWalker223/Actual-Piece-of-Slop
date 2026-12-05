@@ -30,8 +30,10 @@ World prompts include the base game source as context. ChatGPT returns a
 validated source patch for `components/GrasslandsGame.live.tsx`. Next.js hot
 reload rebuilds that live copy while `components/GrasslandsGame.base.tsx`
 remains an untouched backup. Patch history and before-images are stored under
-`mods/patches`. Source editing is enabled automatically in development and must
-be explicitly enabled for a trusted production server.
+`mods/patches`. In production, add `GITHUB_TOKEN` with repository Contents
+read/write access. The server commits the live source patch to `main`, which
+triggers the connected Vercel project to rebuild. `GITHUB_REPOSITORY` and
+`GITHUB_BRANCH` can override the defaults in `.env.example`.
 
 Source patches default to `gpt-6.2-sol` with low reasoning for faster
 iteration. Set `OPENAI_MOD_MODEL` only if you want to use a different model.
