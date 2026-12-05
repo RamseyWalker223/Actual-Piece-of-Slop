@@ -896,6 +896,7 @@ export default function GrasslandsGame() {
         const equipped = hotbarItemsRef.current[selectedSlotRef.current];
         const attack = pendingAttackRef.current;
         pendingAttackRef.current = null;
+        const respawnRequested = networkCombatRef.current.respawn;
         const response = await fetch("/api/multiplayer", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -904,7 +905,7 @@ export default function GrasslandsGame() {
             tokens: tokenCountRef.current,
             heldItem: equipped?.name ?? null,
             dead: networkCombatRef.current.health <= 0,
-            respawn: networkCombatRef.current.respawn,
+            respawn: respawnRequested,
             ...(attack ? { attack } : {}),
           }),
         });
@@ -912,8 +913,9 @@ export default function GrasslandsGame() {
           const data = await response.json() as { self?: NetworkPlayer; players?: NetworkPlayer[]; drops?: NetworkDrop[] };
           remotePlayersRef.current = Array.isArray(data.players) ? data.players : [];
           networkDropsRef.current = Array.isArray(data.drops) ? data.drops : [];
-          if (data.self) networkSelfRef.current = { health: data.self.health, tokens: data.self.tokens, dead: data.self.dead };
-          networkCombatRef.current.respawn = false;
+          const staleDeath = Boolean(data.self?.dead && networkCombatRef.current.respawn && !respawnRequested);
+          if (data.self && !staleDeath) networkSelfRef.current = { health: data.self.health, tokens: data.self.tokens, dead: data.self.dead };
+          if (respawnRequested && data.self && !data.self.dead) networkCombatRef.current.respawn = false;
           setOnlinePlayers(remotePlayersRef.current.length + 1);
         } else if (attack) pendingAttackRef.current = attack;
       } catch { /* Reconnect automatically on the next presence tick. */ }
