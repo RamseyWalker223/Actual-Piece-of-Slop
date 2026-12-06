@@ -520,6 +520,7 @@ function makePlayerSkin(gl: WebGLRenderingContext): Mesh {
 
 export default function GrasslandsGame() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const mobLabelRef = useRef<HTMLDivElement>(null);
   const pausedRef = useRef(false);
   const chatOpenRef = useRef(false);
   const inventoryOpenRef = useRef(false);
@@ -1364,6 +1365,19 @@ export default function GrasslandsGame() {
         gl.uniformMatrix4fv(modelLocation, false, translationMatrix(mobPosition[0], walkingBob, mobPosition[2]));
         drawMesh(gl, mobMesh);
       }
+      const mobLabel = mobLabelRef.current;
+      if (mobLabel) {
+        const relative: Vec3 = [mobPosition[0] - position[0], 1.95 + walkingBob - position[1], mobPosition[2] - position[2]];
+        const cameraRight = normalize(cross(lookDirection, [0, 1, 0]));
+        const cameraUp = cross(cameraRight, lookDirection);
+        const depth = dot(relative, lookDirection);
+        const halfFovTangent = Math.tan(72 * Math.PI / 360);
+        const normalizedX = depth > 0 ? dot(relative, cameraRight) / (depth * halfFovTangent * (canvas.width / canvas.height)) : 2;
+        const normalizedY = depth > 0 ? dot(relative, cameraUp) / (depth * halfFovTangent) : 2;
+        const visible = mobAlive && depth > 0.1 && Math.abs(normalizedX) < 1.15 && Math.abs(normalizedY) < 1.15;
+        mobLabel.style.display = visible ? "block" : "none";
+        if (visible) mobLabel.style.transform = `translate(-50%, -100%) translate(${(normalizedX * 0.5 + 0.5) * canvas.clientWidth}px, ${(0.5 - normalizedY * 0.5) * canvas.clientHeight}px)`;
+      }
       if (tokenActive) {
         const tokenBob = Math.sin(time * 0.0035) * 0.1;
         gl.uniformMatrix4fv(
@@ -1432,6 +1446,7 @@ export default function GrasslandsGame() {
   return (
     <section className={`game-shell ${paused ? "is-paused" : "is-playing"}${mouseCaptured ? " is-captured" : ""}`} aria-label="Endless Grasslands game">
       <canvas ref={canvasRef} className="game-canvas" aria-label="3D grasslands game canvas" tabIndex={0} />
+      <div ref={mobLabelRef} className="mob-label">kill me to get tokens!</div>
       {!error && !paused && !chatOpen && !inventoryOpen && <div className="crosshair" aria-hidden="true" />}
       {!error && <div className="online-counter"><i />{onlinePlayers} online</div>}
       {!error && <div style={{ position: "absolute", top: 74, right: 18, width: 176, padding: "8px 12px", background: "rgba(12,17,13,.8)", borderRadius: 8, color: "white", fontSize: 13, pointerEvents: "none" }}><div style={{ display: "flex", justifyContent: "space-between" }}><strong>Health</strong><span>{health} / 100</span></div><div style={{ height: 8, marginTop: 5, overflow: "hidden", borderRadius: 4, background: "#442829" }}><div style={{ height: "100%", width: `${health}%`, background: health <= 25 ? "#ff655c" : "#66dc89" }} /></div></div>}

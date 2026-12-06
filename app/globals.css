@@ -32,6 +32,25 @@ button, canvas { font: inherit; }
   outline: none;
 }
 
+.mob-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: none;
+  padding: 5px 9px;
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px #000;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 6px;
+  background: rgba(8, 10, 8, 0.72);
+  pointer-events: none;
+  will-change: transform;
+}
+
 .game-shell.is-playing,
 .game-shell.is-playing .game-canvas { cursor: none; }
 

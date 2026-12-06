@@ -132,6 +132,7 @@ MANDATORY INTEGRATION CHECKLIST FOR EVERY NEW ITEM:
 7. Keep all state used by event handlers in refs or the long-lived WebGL effect closure; do not rely on stale React render values.
 8. Verify null/empty saved-state compatibility, existing-save migration, and strict TypeScript syntax. Do not merely define the item: trace registration -> saved-state restoration -> selection -> input -> simulation -> rendering -> cleanup.
 9. All placeable items must use the existing generic placedItems persistence path. Save the stable Item.name, position, durability, and optional JSON-safe metadata. Never add an item-specific positions array or special-case the game-state schema; data/block-positions.json must remain able to store future items without code changes.
+10. Every mob you create must have a reachable death path and drop at least one collectible item when killed. Fully implement the dropped item's model, collection behavior, inventory/catalog registration when applicable, and persistence using the game's existing generic systems; never create a mob that simply disappears without a drop.
 
 ${sourceContext}` }] },
         { role: "user", content: [{ type: "input_text", text: prompt }] },
