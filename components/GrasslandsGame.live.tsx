@@ -755,6 +755,12 @@ export default function GrasslandsGame() {
     let groundMesh: Mesh | null = null;
     let grassMesh: Mesh | null = null;
     const mobMesh = makeCylinder(gl);
+    const baddieMesh = makeBox(gl, [-0.4, 0, -0.32], [0.4, 1.32, 0.32], [0.83, 0.25, 0.09]);
+    const baddieEyeMesh = makeBox(gl, [-0.075, -0.07, 0], [0.075, 0.07, 0.04], [1, 0.88, 0.21]);
+    const baddies: Array<{ home: Vec3; position: Vec3; health: number; respawn: number; cooldown: number; heading: number }> =
+      ([[7, 0, -5], [-8, 0, -4], [2, 0, -15]] as Vec3[]).map((home) => ({
+        home, position: [...home], health: 12, respawn: 0, cooldown: 0, heading: 0,
+      }));
     const playerSkinMesh = makePlayerSkin(gl);
     const handMesh = makeHandCylinder(gl);
     const tokenMesh = makeTokenSprite(gl);
@@ -942,7 +948,7 @@ export default function GrasslandsGame() {
     const handleCanvasPointerDown = (event: PointerEvent) => {
       event.preventDefault();
       canvas.focus();
-      if (event.button === 0 && !pausedRef.current) {
+      if (event.button === 0 && !pausedRef.current && playerHealth > 0) {
         const toComputerX = -position[0];
         const toComputerZ = -position[2];
         const distanceToComputer = Math.hypot(toComputerX, toComputerZ);
@@ -963,6 +969,26 @@ export default function GrasslandsGame() {
         const equippedItem = hotbarItemsRef.current[selectedSlotRef.current];
         punchStartedAt = performance.now();
         if (hitNetworkPlayer(2.8, equippedItem?.damage ?? 4)) { captureMouse(); return; }
+
+        const aim: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
+        let targetBaddie: typeof baddies[number] | undefined;
+        let closestBaddie = 2.8;
+        for (const baddie of baddies) {
+          if (baddie.health <= 0) continue;
+          const offset = subtract([baddie.position[0], 0.72, baddie.position[2]], position);
+          const along = dot(offset, aim);
+          if (along > 0 && along < closestBaddie && dot(offset, offset) - along * along <= 0.62 ** 2) {
+            closestBaddie = along;
+            targetBaddie = baddie;
+          }
+        }
+        if (targetBaddie) {
+          targetBaddie.health = Math.max(0, targetBaddie.health - (equippedItem?.damage ?? 4));
+          if (targetBaddie.health === 0) targetBaddie.respawn = 20;
+          setPlacedItemStatus(targetBaddie.health ? `Baddie: ${targetBaddie.health}/12 health` : "Baddie defeated!");
+          captureMouse();
+          return;
+        }
 
         if (mobAlive) {
           const toMobX = mobPosition[0] - position[0];
@@ -1196,6 +1222,38 @@ export default function GrasslandsGame() {
           }
         }
 
+        for (const [index, baddie] of baddies.entries()) {
+          if (baddie.health <= 0) {
+            baddie.respawn -= deltaTime;
+            if (baddie.respawn <= 0) {
+              baddie.position = [...baddie.home];
+              baddie.health = 12;
+              baddie.cooldown = 1;
+            }
+            continue;
+          }
+          baddie.cooldown = Math.max(0, baddie.cooldown - deltaTime);
+          const distance = Math.hypot(position[0] - baddie.position[0], position[2] - baddie.position[2]);
+          const chasing = distance < 8 && Math.hypot(position[0] - baddie.home[0], position[2] - baddie.home[2]) < 13;
+          const patrolAngle = time * 0.00035 + index * 2;
+          const dx = (chasing ? position[0] : baddie.home[0] + Math.cos(patrolAngle) * 2) - baddie.position[0];
+          const dz = (chasing ? position[2] : baddie.home[2] + Math.sin(patrolAngle) * 2) - baddie.position[2];
+          const travelDistance = Math.hypot(dx, dz);
+          if (travelDistance > 0.001) {
+            baddie.heading = Math.atan2(dx, dz);
+            const step = Math.min(Math.max(0, travelDistance - (chasing ? 0.85 : 0)), deltaTime * (chasing ? 3.1 : 1.5));
+            baddie.position[0] += dx / travelDistance * step;
+            baddie.position[2] += dz / travelDistance * step;
+          }
+          if (chasing && distance < 1.25 && position[1] - EYE_HEIGHT < 1.3 && baddie.cooldown === 0) {
+            baddie.cooldown = 1.35;
+            playerHealth = Math.max(0, playerHealth - 8);
+            networkCombatRef.current.health = playerHealth;
+            setHealth(playerHealth);
+            if (playerHealth === 0) { respawnIn = 1.8; keys.clear(); break; }
+          }
+        }
+
         const tokenDistance = tokenActive
           ? Math.hypot(position[0] - tokenPosition[0], position[2] - tokenPosition[2])
           : Number.POSITIVE_INFINITY;
@@ -1291,6 +1349,17 @@ export default function GrasslandsGame() {
         drawMesh(gl, itemModel);
       }
       const walkingBob = pausedRef.current ? 0 : Math.abs(Math.sin(time * 0.008)) * 0.045;
+      for (const baddie of baddies) {
+        if (baddie.health <= 0) continue;
+        const [x, , z] = baddie.position;
+        gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(x, walkingBob, z, baddie.heading));
+        drawMesh(gl, baddieMesh);
+        const sine = Math.sin(baddie.heading), cosine = Math.cos(baddie.heading);
+        for (const side of [-0.17, 0.17]) {
+          gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(x + side * cosine + 0.32 * sine, 1.03 + walkingBob, z - side * sine + 0.32 * cosine, baddie.heading));
+          drawMesh(gl, baddieEyeMesh);
+        }
+      }
       if (mobAlive) {
         gl.uniformMatrix4fv(modelLocation, false, translationMatrix(mobPosition[0], walkingBob, mobPosition[2]));
         drawMesh(gl, mobMesh);
@@ -1343,6 +1412,8 @@ export default function GrasslandsGame() {
       if (groundMesh) gl.deleteBuffer(groundMesh.buffer);
       if (grassMesh) gl.deleteBuffer(grassMesh.buffer);
       gl.deleteBuffer(mobMesh.buffer);
+      gl.deleteBuffer(baddieMesh.buffer);
+      gl.deleteBuffer(baddieEyeMesh.buffer);
       gl.deleteBuffer(playerSkinMesh.buffer);
       gl.deleteBuffer(handMesh.buffer);
       gl.deleteBuffer(tokenMesh.buffer);
