@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
+// These constants define player movement tuning.
 const EYE_HEIGHT = 1.72;
 const WALK_SPEED = 7;
 const JUMP_SPEED = 7.5;
