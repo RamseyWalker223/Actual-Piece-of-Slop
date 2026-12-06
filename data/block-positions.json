@@ -341,7 +341,7 @@
         0.5,
         0.5
       ],
-      "durability": 30
+      "durability": 25
     },
     {
       "item": "Stone Block",
@@ -398,5 +398,5 @@
       "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T01:08:06.854Z"
+  "updatedAt": "2026-12-06T01:08:07.872Z"
 }
