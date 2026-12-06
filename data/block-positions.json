@@ -201,7 +201,52 @@
         9.5
       ],
       "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        1.5,
+        0.5,
+        8.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        0.5,
+        0.5,
+        8.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        -0.5,
+        0.5,
+        8.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        0.5,
+        1.5,
+        8.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        -0.5,
+        1.5,
+        8.5
+      ],
+      "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T02:41:13.248Z"
+  "updatedAt": "2026-12-06T02:41:16.495Z"
 }
