@@ -1013,6 +1013,16 @@ export default function GrasslandsGame() {
         });
       }
     };
+    const travelThroughGate = () => {
+      const returning = isNether(position[0]);
+      position.splice(0, 3, returning ? GRASSLANDS_GATE_X : NETHER_GATE_X, EYE_HEIGHT, 2.4);
+      verticalSpeed = 0;
+      clearKeys();
+      yaw = Math.PI / 2;
+      pitch = 0;
+      localPlayerRef.current = { position: [...position], yaw, pitch };
+      setPlacedItemStatus(returning ? "Returned to the grasslands" : "Entered the Nether");
+    };
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.code === "KeyE" && !chatOpenRef.current) {
         event.preventDefault();
@@ -1030,14 +1040,7 @@ export default function GrasslandsGame() {
       }
       if (event.code === "KeyF" && !event.repeat && !pausedRef.current && playerHealth > 0 && nearGate()) {
         event.preventDefault();
-        const returning = isNether(position[0]);
-        position.splice(0, 3, returning ? GRASSLANDS_GATE_X : NETHER_GATE_X, EYE_HEIGHT, 2.4);
-        verticalSpeed = 0;
-        clearKeys();
-        yaw = -Math.PI / 2;
-        pitch = 0;
-        localPlayerRef.current = { position: [...position], yaw, pitch };
-        setPlacedItemStatus(returning ? "Returned to the grasslands" : "Entered the Nether");
+        travelThroughGate();
         return;
       }
       if (event.code === "KeyG" && !event.repeat && !pausedRef.current && playerHealth > 0) {
@@ -1350,6 +1353,7 @@ export default function GrasslandsGame() {
           pitch = Math.max(-Math.PI * 0.494, Math.min(Math.PI * 0.494, pitch - fallbackTurnY * deltaTime));
         }
 
+        const beforeMove: Vec3 = [...position];
         const forward: Vec3 = [Math.cos(yaw), 0, Math.sin(yaw)];
         const right: Vec3 = [-forward[2], 0, forward[0]];
         let movementX = 0;
@@ -1460,6 +1464,17 @@ export default function GrasslandsGame() {
           verticalSpeed = 0;
         }
         if (position[1] < EYE_HEIGHT) { position[1] = EYE_HEIGHT; verticalSpeed = 0; }
+
+        // Check where the movement segment crosses the portal plane so fast movement cannot skip it.
+        if ((beforeMove[2] > 0 && position[2] <= 0) || (beforeMove[2] < 0 && position[2] >= 0)) {
+          const fraction = beforeMove[2] / (beforeMove[2] - position[2]);
+          const crossingX = beforeMove[0] + (position[0] - beforeMove[0]) * fraction;
+          const crossingY = beforeMove[1] + (position[1] - beforeMove[1]) * fraction;
+          const portalX = isNether(crossingX) ? NETHER_GATE_X : GRASSLANDS_GATE_X;
+          if (Math.abs(crossingX - portalX) <= 0.78 && crossingY >= 0.28 && crossingY <= 2.9) {
+            travelThroughGate();
+          }
+        }
 
         if (mobAlive && isNether(position[0]) === isNether(mobPosition[0])) {
           const toPlayerX = position[0] - mobPosition[0];
@@ -1876,7 +1891,7 @@ export default function GrasslandsGame() {
         </div>
       )}
       {gateDestination && !paused && !chatOpen && !inventoryOpen && !error && (
-        <div className="interaction-hint">Press <kbd>F</kbd> to travel to {gateDestination}</div>
+        <div className="interaction-hint">Walk through the portal or press <kbd>F</kbd> to travel to {gateDestination}</div>
       )}
       {nearComputer && !paused && !chatOpen && !error && (
         <div className="interaction-hint">Click the computer to use ChatGPT</div>
