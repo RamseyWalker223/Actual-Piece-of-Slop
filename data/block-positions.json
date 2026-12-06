@@ -31,20 +31,11 @@
     {
       "item": "Red Sphere",
       "position": [
-        0.5,
-        0.5,
-        14.5
-      ],
-      "durability": 68
-    },
-    {
-      "item": "Red Sphere",
-      "position": [
         -2.5,
         0.5,
         17.5
       ],
-      "durability": 80
+      "durability": 71
     },
     {
       "item": "Red Sphere",
@@ -56,5 +47,5 @@
       "durability": 80
     }
   ],
-  "updatedAt": "2026-12-06T00:41:37.204Z"
+  "updatedAt": "2026-12-06T00:41:38.369Z"
 }
