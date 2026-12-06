@@ -4,6 +4,15 @@
     {
       "item": "Red Sphere",
       "position": [
+        4.5,
+        0.5,
+        1.5
+      ],
+      "durability": 68
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
         -2.5,
         0.5,
         8.5
@@ -332,7 +341,7 @@
         0.5,
         0.5
       ],
-      "durability": 25
+      "durability": 30
     },
     {
       "item": "Stone Block",
@@ -373,6 +382,15 @@
     {
       "item": "Grass Block",
       "position": [
+        4.5,
+        0.5,
+        0.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
         5.5,
         0.5,
         0.5
@@ -380,5 +398,5 @@
       "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T01:09:21.196Z"
+  "updatedAt": "2026-12-06T01:09:21.784Z"
 }
