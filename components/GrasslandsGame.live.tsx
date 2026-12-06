@@ -904,6 +904,7 @@ export default function GrasslandsGame() {
     let yaw = localPlayerRef.current.yaw;
     let pitch = localPlayerRef.current.pitch;
     let verticalSpeed = 0;
+    let flying = false;
     let jumpWasDown = false;
     let groundMesh: Mesh | null = null;
     let grassMesh: Mesh | null = null;
@@ -1037,6 +1038,14 @@ export default function GrasslandsGame() {
         setPlacedItemStatus(returning ? "Returned to the grasslands" : "Entered the Nether");
         return;
       }
+      if (event.code === "KeyG" && !event.repeat && !pausedRef.current && playerHealth > 0) {
+        event.preventDefault();
+        flying = !flying;
+        verticalSpeed = 0;
+        jumpWasDown = keys.has("Space");
+        setPlacedItemStatus(flying ? "Flight on · Space to rise, Left Shift to descend" : "Flight off");
+        return;
+      }
       if (/^Digit[1-9]$/.test(event.code)) {
         const slot = Number(event.code.slice(-1)) - 1;
         selectedSlotRef.current = slot;
@@ -1050,7 +1059,7 @@ export default function GrasslandsGame() {
         if (document.pointerLockElement === canvas) document.exitPointerLock();
         return;
       }
-      if (["KeyW", "KeyA", "KeyS", "KeyD", "Space"].includes(event.code)) {
+      if (["KeyW", "KeyA", "KeyS", "KeyD", "Space", "ShiftLeft"].includes(event.code)) {
         event.preventDefault();
         if (!pausedRef.current) {
           captureMouse();
@@ -1435,9 +1444,13 @@ export default function GrasslandsGame() {
         const feetBeforeGravity = position[1] - EYE_HEIGHT;
         const isSupported = Math.abs(feetBeforeGravity - supportHeight) <= 0.08;
         const jumpIsDown = keys.has("Space");
-        if (jumpIsDown && !jumpWasDown && isSupported) verticalSpeed = runtimeConfigRef.current.jumpSpeed;
+        if (flying) {
+          verticalSpeed = (Number(jumpIsDown) - Number(keys.has("ShiftLeft"))) * 6;
+        } else {
+          if (jumpIsDown && !jumpWasDown && isSupported) verticalSpeed = runtimeConfigRef.current.jumpSpeed;
+          verticalSpeed -= runtimeConfigRef.current.gravity * deltaTime;
+        }
         jumpWasDown = jumpIsDown;
-        verticalSpeed -= runtimeConfigRef.current.gravity * deltaTime;
         position[1] += verticalSpeed * deltaTime;
         const feetAfterGravity = position[1] - EYE_HEIGHT;
         if (verticalSpeed <= 0 && supportHeight > 0 && feetBeforeGravity >= supportHeight - 0.08 && feetAfterGravity <= supportHeight) {
@@ -1855,7 +1868,7 @@ export default function GrasslandsGame() {
       )}
       {!error && !paused && !chatOpen && (
         <div className="controls" aria-hidden="true">
-          <kbd>W A S D</kbd><span>move</span><kbd>SPACE</kbd><span>jump</span><kbd>E</kbd><span>inventory</span><kbd>ESC</kbd><span>pause</span>
+          <kbd>W A S D</kbd><span>move</span><kbd>SPACE</kbd><span>jump / rise</span><kbd>L SHIFT</kbd><span>descend</span><kbd>G</kbd><span>toggle flight</span><kbd>E</kbd><span>inventory</span><kbd>ESC</kbd><span>pause</span>
         </div>
       )}
       {gateDestination && !paused && !chatOpen && !inventoryOpen && !error && (
