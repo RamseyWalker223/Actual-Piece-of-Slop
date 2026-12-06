@@ -7,6 +7,8 @@ const blockPositionsPath = path.join(process.cwd(), "data", "block-positions.jso
 
 type Vec3 = [number, number, number];
 type SavedBlock = { item: string; position: Vec3; durability: number; metadata?: Record<string, unknown> };
+type BlockSnapshot = { version: number; blocks: SavedBlock[]; updatedAt: string | null };
+type GitHubFile = { content: string; encoding: string; sha: string };
 type GameState = {
   tokens: number;
   player: { position: Vec3; yaw: number; pitch: number };
@@ -20,6 +22,9 @@ type GameState = {
 };
 
 const finiteVec3 = (value: unknown): value is Vec3 => Array.isArray(value) && value.length === 3 && value.every((part) => typeof part === "number" && Number.isFinite(part));
+const githubRepository = process.env.GITHUB_REPOSITORY || "RamseyWalker223/Actual-Piece-of-Slop";
+const githubBranch = process.env.GITHUB_BRANCH || "main";
+const githubBlockPath = "data/block-positions.json";
 const canonicalItemName = (name: string) => name === "red-sphere" ? "Red Sphere" : name === "green-block" ? "Green Block" : name;
 const uniqueBlocks = (blocks: SavedBlock[]) => [...new Map(blocks.map((block) => [
   `${block.item}\u0000${block.position.join(",")}`,
@@ -37,6 +42,52 @@ function validState(value: unknown): value is GameState {
     && !!state.tokenDrop && typeof state.tokenDrop.active === "boolean" && finiteVec3(state.tokenDrop.position);
 }
 
+async function githubRequest(resource: string, init?: RequestInit): Promise<Response> {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) throw new Error("GITHUB_TOKEN is required to persist production block data.");
+  return fetch(`https://api.github.com${resource}`, {
+    ...init,
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token.trim()}`,
+      "Content-Type": "application/json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...init?.headers,
+    },
+    cache: "no-store",
+  });
+}
+
+async function readGitHubBlockFile(): Promise<{ snapshot: BlockSnapshot; sha: string }> {
+  const response = await githubRequest(`/repos/${githubRepository}/contents/${githubBlockPath}?ref=${encodeURIComponent(githubBranch)}`);
+  if (!response.ok) throw new Error(`GitHub could not read block data (${response.status}).`);
+  const file = await response.json() as GitHubFile;
+  if (file.encoding !== "base64" || !file.content || !file.sha) throw new Error("GitHub returned invalid block data.");
+  return { snapshot: JSON.parse(Buffer.from(file.content.replace(/\s/g, ""), "base64").toString("utf8")) as BlockSnapshot, sha: file.sha };
+}
+
+const comparableBlocks = (blocks: SavedBlock[]) => JSON.stringify(blocks);
+
+async function commitBlockSnapshot(snapshot: BlockSnapshot): Promise<string | null> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const current = await readGitHubBlockFile();
+    if (comparableBlocks(current.snapshot.blocks ?? []) === comparableBlocks(snapshot.blocks)) return null;
+    const response = await githubRequest(`/repos/${githubRepository}/contents/${githubBlockPath}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        message: "Save placed block positions",
+        content: Buffer.from(JSON.stringify(snapshot, null, 2), "utf8").toString("base64"),
+        sha: current.sha,
+        branch: githubBranch,
+      }),
+    });
+    const data = await response.json() as { commit?: { sha?: string }; message?: string };
+    if (response.ok) return data.commit?.sha || "committed";
+    if (response.status !== 409 || attempt === 1) throw new Error(data.message || `GitHub rejected the block update (${response.status}).`);
+  }
+  return null;
+}
+
 export async function GET() {
   try {
     const state = JSON.parse(await readFile(statePath, "utf8")) as GameState;
@@ -45,7 +96,9 @@ export async function GET() {
       .map((block) => ({ item: "Green Block", position: block.position, durability: block.durability }));
     let fileBlocks: SavedBlock[] = [];
     try {
-      const blockFile = JSON.parse(await readFile(blockPositionsPath, "utf8")) as { blocks?: Array<SavedBlock & { type?: string }> };
+      const blockFile = process.env.NODE_ENV === "development"
+        ? JSON.parse(await readFile(blockPositionsPath, "utf8")) as { blocks?: Array<SavedBlock & { type?: string }> }
+        : (await readGitHubBlockFile()).snapshot as { blocks?: Array<SavedBlock & { type?: string }> };
       if (Array.isArray(blockFile.blocks)) {
         fileBlocks = blockFile.blocks.map((block) => ({
           item: canonicalItemName(block.item || String(block.type ?? "")),
@@ -78,10 +131,18 @@ export async function PUT(request: Request) {
     updatedAt: saved.updatedAt,
   };
   const blockTemporaryPath = `${blockPositionsPath}.${writeId}.tmp`;
+  if (process.env.NODE_ENV !== "development") {
+    try {
+      const commit = await commitBlockSnapshot(blockSnapshot);
+      return Response.json({ saved: true, updatedAt: saved.updatedAt, commit });
+    } catch (error) {
+      return Response.json({ error: error instanceof Error ? error.message : "Block data could not be pushed to GitHub." }, { status: 502 });
+    }
+  }
   await Promise.all([
     writeFile(temporaryPath, JSON.stringify(saved, null, 2), "utf8"),
     writeFile(blockTemporaryPath, JSON.stringify(blockSnapshot, null, 2), "utf8"),
   ]);
   await Promise.all([rename(temporaryPath, statePath), rename(blockTemporaryPath, blockPositionsPath)]);
-  return Response.json({ saved: true, updatedAt: saved.updatedAt });
+  return Response.json({ saved: true, updatedAt: saved.updatedAt, commit: null });
 }
