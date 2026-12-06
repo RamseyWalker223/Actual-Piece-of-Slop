@@ -4,6 +4,15 @@
     {
       "item": "Red Sphere",
       "position": [
+        4.5,
+        0.5,
+        1.5
+      ],
+      "durability": 68
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
         -2.5,
         0.5,
         8.5
@@ -90,61 +99,7 @@
         13.5
       ],
       "durability": 80
-    },
-    {
-      "item": "Red Sphere",
-      "position": [
-        8.5,
-        0.5,
-        -11.5
-      ],
-      "durability": 80
-    },
-    {
-      "item": "Red Sphere",
-      "position": [
-        7.5,
-        0.5,
-        -11.5
-      ],
-      "durability": 80
-    },
-    {
-      "item": "Red Sphere",
-      "position": [
-        10.5,
-        0.5,
-        -11.5
-      ],
-      "durability": 80
-    },
-    {
-      "item": "Red Sphere",
-      "position": [
-        11.5,
-        0.5,
-        -11.5
-      ],
-      "durability": 80
-    },
-    {
-      "item": "Red Sphere",
-      "position": [
-        10.5,
-        1.5,
-        -11.5
-      ],
-      "durability": 80
-    },
-    {
-      "item": "Red Sphere",
-      "position": [
-        16.5,
-        0.5,
-        -11.5
-      ],
-      "durability": 80
     }
   ],
-  "updatedAt": "2026-12-06T00:58:58.138Z"
+  "updatedAt": "2026-12-06T00:58:58.507Z"
 }
