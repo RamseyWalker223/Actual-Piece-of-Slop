@@ -489,8 +489,7 @@ const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GRASS_BLOCK, ST
 const ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GRASS_BLOCK, STONE_BLOCK, ROCKET_LAUNCHER];
 const itemByName = (name: string | null): Item | null => ITEM_CATALOG.find((item) => item.name === name) ?? null;
 
-function makeBox(gl: WebGLRenderingContext, minimum: Vec3, maximum: Vec3, color: Vec3): Mesh {
-  const vertices: number[] = [];
+function appendBox(vertices: number[], minimum: Vec3, maximum: Vec3, color: Vec3): void {
   const [x0, y0, z0] = minimum;
   const [x1, y1, z1] = maximum;
   const faces: Vec3[][] = [
@@ -510,7 +509,77 @@ function makeBox(gl: WebGLRenderingContext, minimum: Vec3, maximum: Vec3, color:
     pushVertex(vertices, c, color);
     pushVertex(vertices, d, color);
   }
+}
+
+function makeBox(gl: WebGLRenderingContext, minimum: Vec3, maximum: Vec3, color: Vec3): Mesh {
+  const vertices: number[] = [];
+  appendBox(vertices, minimum, maximum, color);
   return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+const CITY_X = 24;
+const CITY_Z = -34;
+
+function makeRoyalCity(gl: WebGLRenderingContext): { mesh: Mesh; solids: Array<{ min: Vec3; max: Vec3 }> } {
+  const vertices: number[] = [];
+  const solids: Array<{ min: Vec3; max: Vec3 }> = [];
+  const stone: Vec3 = [0.59, 0.52, 0.40];
+  const trim: Vec3 = [0.76, 0.67, 0.51];
+  const brick: Vec3 = [0.52, 0.18, 0.14];
+  const gold: Vec3 = [0.96, 0.68, 0.19];
+  const box = (a: Vec3, b: Vec3, color: Vec3, solid = true) => {
+    const min: Vec3 = [a[0] + CITY_X, a[1], a[2] + CITY_Z];
+    const max: Vec3 = [b[0] + CITY_X, b[1], b[2] + CITY_Z];
+    appendBox(vertices, min, max, color);
+    if (solid) solids.push({ min, max });
+  };
+  box([-2.2, 0.01, -12], [2.2, 0.035, 20], [0.48, 0.43, 0.36], false);
+  box([-7, 0.01, -12], [7, 0.04, -6], [0.62, 0.55, 0.45], false);
+  for (const side of [-1, 1]) {
+    const x = side * 12;
+    box([x - 0.55, 0, -13], [x + 0.55, 4, 12], stone);
+    for (let z = -11; z < 12; z += 2) box([x - 0.55, 4, z], [x + 0.55, 4.7, z + 0.85], trim);
+    for (const z of [-13, 12]) {
+      box([x - 1.4, 0, z - 1.4], [x + 1.4, 6, z + 1.4], stone);
+      box([x - 1.6, 5.7, z - 1.6], [x + 1.6, 6.2, z + 1.6], trim);
+    }
+    const inner = Math.min(side * 2.1, x), outer = Math.max(side * 2.1, x);
+    box([inner, 0, 11.4], [outer, 4, 12.5], stone);
+    for (let p = 3; p < 11; p += 2) box([side * p - 0.42, 4, 11.4], [side * p + 0.42, 4.7, 12.5], trim);
+    const bannerX = side * 2.8;
+    box([bannerX - 0.42, 1.3, 12.51], [bannerX + 0.42, 3.7, 12.56], brick, false);
+    box([bannerX - 0.16, 2.35, 12.56], [bannerX + 0.16, 2.7, 12.6], gold, false);
+    for (let i = 0; i < 3; i += 1) {
+      const z = 6 - i * 4.2, hx = side * 7.7, h = 2.8 + i * 0.45;
+      box([hx - 1.6, 0, z - 1.4], [hx + 1.6, h, z + 1.4], i === 1 ? trim : stone);
+      for (let tier = 0; tier < 4; tier += 1) {
+        const w = 1.78 - tier * 0.42;
+        box([hx - w, h + tier * 0.23, z - 1.6], [hx + w, h + (tier + 1) * 0.23, z + 1.6], brick);
+      }
+      box([hx - 0.35, 0.1, z + 1.4], [hx + 0.35, 1.65, z + 1.44], [0.20, 0.12, 0.08], false);
+      const stallX = side * 3.7;
+      box([stallX - 0.75, 0, z - 0.52], [stallX + 0.75, 0.82, z + 0.52], [0.37, 0.23, 0.13]);
+      for (const post of [-0.67, 0.67]) box([stallX + post - 0.05, 0.82, z - 0.46], [stallX + post + 0.05, 2.16, z - 0.36], stone);
+      for (let stripe = 0; stripe < 6; stripe += 1) box([stallX - 0.9 + stripe * 0.3, 2.06, z - 0.65], [stallX - 0.6 + stripe * 0.3, 2.18, z + 0.65], stripe % 2 ? trim : brick);
+    }
+  }
+  box([-12, 0, -13.5], [12, 4, -12.4], stone);
+  box([-2.1, 3.1, 11.4], [2.1, 4.45, 12.5], trim);
+  box([-5.2, 0, -12], [5.2, 6, -7.2], brick);
+  box([-5.5, 5.75, -12.2], [5.5, 6.25, -7], trim);
+  for (const x of [-5, 0, 5]) {
+    const height = x === 0 ? 10 : 8.4;
+    box([x - 1.2, 0, -10.8], [x + 1.2, height, -7], brick);
+    box([x - 1.35, height - 0.24, -11], [x + 1.35, height, -6.8], trim);
+    for (const dx of [-1, 1]) for (const z of [-10.7, -7.1]) {
+      box([x + dx - 0.26, height, z - 0.26], [x + dx + 0.26, height + 0.62, z + 0.26], trim);
+    }
+    box([x - 0.23, 4.7, -6.98], [x + 0.23, 5.75, -6.92], [0.19, 0.07, 0.06], false);
+  }
+  box([-0.06, 10, -9], [0.06, 12, -8.9], gold, false);
+  box([0.06, 11.05, -9.04], [1.55, 11.95, -8.87], brick, false);
+  box([0.64, 11.3, -8.86], [0.97, 11.7, -8.82], gold, false);
+  return { mesh: uploadMesh(gl, null, vertices, gl.TRIANGLES), solids };
 }
 
 function makeVoxelBlock(gl: WebGLRenderingContext, size: number, side: Vec3, top: Vec3): Mesh {
@@ -839,6 +908,7 @@ export default function GrasslandsGame() {
     let groundMesh: Mesh | null = null;
     let grassMesh: Mesh | null = null;
     const mobMesh = makeCylinder(gl);
+    const royalCity = makeRoyalCity(gl);
     const baddieMesh = makeBox(gl, [-0.4, 0, -0.32], [0.4, 1.32, 0.32], [0.83, 0.25, 0.09]);
     const baddieEyeMesh = makeBox(gl, [-0.075, -0.07, 0], [0.075, 0.07, 0.04], [1, 0.88, 0.21]);
     const baddies: Array<{ home: Vec3; position: Vec3; health: number; respawn: number; cooldown: number; heading: number }> =
@@ -1207,7 +1277,9 @@ export default function GrasslandsGame() {
               captureMouse();
               return;
             }
-            const occupied = placedItems.some((placed) =>
+            const insideCity = royalCity.solids.some(({ min, max }) => placementPosition.every((coordinate, axis) =>
+              coordinate + equippedItem.size / 2 > min[axis] && coordinate - equippedItem.size / 2 < max[axis]));
+            const occupied = insideCity || placedItems.some((placed) =>
               Math.abs(placed.position[0] - placementPosition[0]) < 0.01
               && Math.abs(placed.position[1] - placementPosition[1]) < 0.01
               && Math.abs(placed.position[2] - placementPosition[2]) < 0.01,
@@ -1285,6 +1357,25 @@ export default function GrasslandsGame() {
         // Reverting movement could leave the player permanently trapped when an
         // item was placed around them or two item colliders overlapped.
         const playerRadius = 0.27;
+        let citySupportHeight = 0;
+        if (Math.abs(position[0] - CITY_X) < 15 && Math.abs(position[2] - CITY_Z) < 16) {
+          const feet = position[1] - EYE_HEIGHT;
+          for (let pass = 0; pass < 2; pass += 1) {
+            for (const { min, max } of royalCity.solids) {
+              const left = min[0] - playerRadius, right = max[0] + playerRadius;
+              const back = min[2] - playerRadius, front = max[2] + playerRadius;
+              if (position[0] <= left || position[0] >= right || position[2] <= back || position[2] >= front) continue;
+              if (feet >= max[1] - 0.05) { citySupportHeight = Math.max(citySupportHeight, max[1]); continue; }
+              if (position[1] <= min[1] + 0.05) continue;
+              const distances = [position[0] - left, right - position[0], position[2] - back, front - position[2]];
+              const nearest = distances.indexOf(Math.min(...distances));
+              if (nearest === 0) position[0] = left;
+              else if (nearest === 1) position[0] = right;
+              else if (nearest === 2) position[2] = back;
+              else position[2] = front;
+            }
+          }
+        }
         for (let pass = 0; pass < 3; pass += 1) {
           for (const placedItem of placedItems) {
             const itemRadius = placedItem.item.size / 2;
@@ -1325,7 +1416,7 @@ export default function GrasslandsGame() {
           }
         }
 
-        let supportHeight = 0;
+        let supportHeight = citySupportHeight;
         for (const placedItem of placedItems) {
           const horizontalDistance = Math.hypot(
             position[0] - placedItem.position[0],
@@ -1506,6 +1597,7 @@ export default function GrasslandsGame() {
       gl.uniformMatrix4fv(modelLocation, false, identityMatrix());
       if (groundMesh) drawMesh(gl, groundMesh);
       if (grassMesh) drawMesh(gl, grassMesh);
+      if (Math.hypot(position[0] - CITY_X, position[2] - CITY_Z) < 125) drawMesh(gl, royalCity.mesh);
       const gateX = inNether ? NETHER_GATE_X : GRASSLANDS_GATE_X;
       if (Math.hypot(position[0] - gateX, position[2]) < 108) {
         for (const side of [-0.95, 0.95]) {
@@ -1650,6 +1742,7 @@ export default function GrasslandsGame() {
       if (groundMesh) gl.deleteBuffer(groundMesh.buffer);
       if (grassMesh) gl.deleteBuffer(grassMesh.buffer);
       gl.deleteBuffer(mobMesh.buffer);
+      gl.deleteBuffer(royalCity.mesh.buffer);
       gl.deleteBuffer(baddieMesh.buffer);
       gl.deleteBuffer(baddieEyeMesh.buffer);
       gl.deleteBuffer(playerSkinMesh.buffer);
@@ -1691,6 +1784,11 @@ export default function GrasslandsGame() {
       <div ref={mobLabelRef} className="mob-label">kill me to get tokens!</div>
       {!error && !paused && !chatOpen && !inventoryOpen && <div className="crosshair" aria-hidden="true" />}
       {!error && <div className="online-counter"><i />{onlinePlayers} online</div>}
+      {!error && !paused && !chatOpen && !inventoryOpen && (
+        <div style={{ position: "absolute", top: 18, left: "50%", transform: "translateX(-50%)", padding: "6px 12px", borderRadius: 6, background: "rgba(31,16,13,.85)", color: "#ffe2a6", whiteSpace: "nowrap", fontSize: 13, pointerEvents: "none" }}>
+          King’s Landing · Gate at X {CITY_X}, Z {CITY_Z + 12}
+        </div>
+      )}
       {!error && <div style={{ position: "absolute", top: 74, right: 18, width: 176, padding: "8px 12px", background: "rgba(12,17,13,.8)", borderRadius: 8, color: "white", fontSize: 13, pointerEvents: "none" }}><div style={{ display: "flex", justifyContent: "space-between" }}><strong>Health</strong><span>{health} / 100</span></div><div style={{ height: 8, marginTop: 5, overflow: "hidden", borderRadius: 4, background: "#442829" }}><div style={{ height: "100%", width: `${health}%`, background: health <= 25 ? "#ff655c" : "#66dc89" }} /></div></div>}
       {!error && activeMod && !chatOpen && (
         <div className="active-mod"><strong>MOD: {activeMod.name}</strong>{activeMod.announcement && <span>{activeMod.announcement}</span>}</div>
