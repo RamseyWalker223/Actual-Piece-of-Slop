@@ -1962,7 +1962,133 @@
         10.5
       ],
       "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        13.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        15.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        1.5,
+        15.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        17.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        1.5,
+        17.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        19.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        20.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        21.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        22.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        23.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        24.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        26.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        28.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        4.5,
+        0.5,
+        30.5
+      ],
+      "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T03:32:35.559Z"
+  "updatedAt": "2026-12-06T03:32:39.292Z"
 }
