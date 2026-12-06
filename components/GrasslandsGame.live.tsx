@@ -464,8 +464,14 @@ const RED_SPHERE_ITEM = new Item(
   (gl, size) => makeSphere(gl, size / 2, [0.96, 0.055, 0.035]),
 );
 
-const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, null, null, null, null, null, null, null];
-const ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM];
+const GRASS_BLOCK = new Item("Grass Block", 2, "grass-block", 4, 1, 20, 1,
+  (gl, size) => makeVoxelBlock(gl, size, [0.35, 0.22, 0.12], [0.31, 0.65, 0.15]));
+const STONE_BLOCK = new Item("Stone Block", 3, "stone-block", 4, 2, 30, 1,
+  (gl, size) => makeVoxelBlock(gl, size, [0.47, 0.49, 0.5], [0.59, 0.61, 0.62]));
+const isVoxelBlock = (item: Item): boolean => item === GRASS_BLOCK || item === STONE_BLOCK;
+
+const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GRASS_BLOCK, STONE_BLOCK, null, null, null, null, null];
+const ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GRASS_BLOCK, STONE_BLOCK];
 const itemByName = (name: string | null): Item | null => ITEM_CATALOG.find((item) => item.name === name) ?? null;
 
 function makeBox(gl: WebGLRenderingContext, minimum: Vec3, maximum: Vec3, color: Vec3): Mesh {
@@ -490,6 +496,42 @@ function makeBox(gl: WebGLRenderingContext, minimum: Vec3, maximum: Vec3, color:
     pushVertex(vertices, d, color);
   }
   return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+function makeVoxelBlock(gl: WebGLRenderingContext, size: number, side: Vec3, top: Vec3): Mesh {
+  const vertices: number[] = [];
+  const half = size / 2;
+  for (let axis = 0; axis < 3; axis += 1) {
+    for (const sign of [-1, 1]) {
+      const base = axis === 1 && sign > 0 ? top : side;
+      const shade = axis === 1 ? (sign > 0 ? 1 : 0.58) : axis === 0 ? 0.76 : 0.89;
+      const color: Vec3 = [base[0] * shade, base[1] * shade, base[2] * shade];
+      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+        const point: Vec3 = [0, 0, 0];
+        point[axis] = sign * half;
+        point[(axis + 1) % 3] = u * half;
+        point[(axis + 2) % 3] = v * half;
+        pushVertex(vertices, point, color);
+      }
+    }
+  }
+  return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
+function voxelHitDistance(origin: Vec3, direction: Vec3, center: Vec3, radius: number): number {
+  let entry = -Infinity, exit = Infinity;
+  for (let axis = 0; axis < 3; axis += 1) {
+    const offset = origin[axis] - center[axis];
+    const velocity = direction[axis];
+    if (Math.abs(velocity) < 0.000001) {
+      if (Math.abs(offset) > radius) return Infinity;
+      continue;
+    }
+    const a = (-radius - offset) / velocity, b = (radius - offset) / velocity;
+    entry = Math.max(entry, Math.min(a, b));
+    exit = Math.min(exit, Math.max(a, b));
+  }
+  return entry <= exit ? (entry > 0.05 ? entry : exit) : Infinity;
 }
 
 function drawMesh(gl: WebGLRenderingContext, mesh: Mesh): void {
@@ -1027,8 +1069,9 @@ export default function GrasslandsGame() {
           const alongRay = offsetX * lookX + offsetY * lookY + offsetZ * lookZ;
           const fromCenterSquared = offsetX * offsetX + offsetY * offsetY + offsetZ * offsetZ;
           const discriminant = alongRay * alongRay - (fromCenterSquared - radius * radius);
-          if (discriminant < 0) continue;
-          const hitDistance = -alongRay - Math.sqrt(discriminant);
+          const hitDistance = isVoxelBlock(placedItem.item)
+            ? voxelHitDistance(position, aim, placedItem.position, radius)
+            : discriminant < 0 ? Infinity : -alongRay - Math.sqrt(discriminant);
           if (hitDistance > 0.05 && hitDistance < nearestDistance && hitDistance <= 18) {
             nearestDistance = hitDistance;
             targetedItem = placedItem;
@@ -1049,7 +1092,7 @@ export default function GrasslandsGame() {
         }
 
         if (equippedItem) {
-          if (nearestDistance <= 18) {
+          if (nearestDistance <= (isVoxelBlock(equippedItem) ? 6 : 18)) {
             const gridCenter = (value: number) => Math.floor(value) + 0.5;
             let placementPosition: Vec3;
             if (targetedItem) {
@@ -1074,6 +1117,15 @@ export default function GrasslandsGame() {
                 0.5,
                 gridCenter(position[2] + lookZ * nearestDistance),
               ];
+            }
+            if (isVoxelBlock(equippedItem) &&
+                Math.abs(position[0] - placementPosition[0]) < 0.77 &&
+                Math.abs(position[2] - placementPosition[2]) < 0.77 &&
+                position[1] > placementPosition[1] - 0.5 &&
+                position[1] - EYE_HEIGHT < placementPosition[1] + 0.5) {
+              setPlacedItemStatus("You can't place a block inside yourself");
+              captureMouse();
+              return;
             }
             const occupied = placedItems.some((placed) =>
               Math.abs(placed.position[0] - placementPosition[0]) < 0.01
@@ -1164,8 +1216,17 @@ export default function GrasslandsGame() {
 
             const offsetX = position[0] - placedItem.position[0];
             const offsetZ = position[2] - placedItem.position[2];
-            const distance = Math.hypot(offsetX, offsetZ);
             const minimumDistance = itemRadius + playerRadius;
+            if (isVoxelBlock(placedItem.item)) {
+              const overlapX = minimumDistance - Math.abs(offsetX);
+              const overlapZ = minimumDistance - Math.abs(offsetZ);
+              if (overlapX > 0 && overlapZ > 0) {
+                if (overlapX < overlapZ) position[0] += (Math.sign(offsetX) || 1) * overlapX;
+                else position[2] += (Math.sign(offsetZ) || 1) * overlapZ;
+              }
+              continue;
+            }
+            const distance = Math.hypot(offsetX, offsetZ);
             if (distance >= minimumDistance) continue;
 
             let normalX = distance > 0.0001 ? offsetX / distance : 0;
@@ -1190,7 +1251,10 @@ export default function GrasslandsGame() {
             position[0] - placedItem.position[0],
             position[2] - placedItem.position[2],
           );
-          if (horizontalDistance <= placedItem.item.size * 0.42) {
+          const onItem = isVoxelBlock(placedItem.item)
+            ? Math.max(Math.abs(position[0] - placedItem.position[0]), Math.abs(position[2] - placedItem.position[2])) <= placedItem.item.size / 2 + playerRadius
+            : horizontalDistance <= placedItem.item.size * 0.42;
+          if (onItem && (!isVoxelBlock(placedItem.item) || placedItem.position[1] + placedItem.item.size / 2 <= position[1] - EYE_HEIGHT + 0.08)) {
             supportHeight = Math.max(
               supportHeight,
               placedItem.position[1] + placedItem.item.size / 2,
@@ -1445,6 +1509,15 @@ export default function GrasslandsGame() {
 
   return (
     <section className={`game-shell ${paused ? "is-paused" : "is-playing"}${mouseCaptured ? " is-captured" : ""}`} aria-label="Endless Grasslands game">
+      <style>{`
+        .inventory-catalog i.grass-block, .inventory-grid i.grass-block, .inventory-hotbar i.grass-block, i.hotbar-item-icon.grass-block,
+        .inventory-catalog i.stone-block, .inventory-grid i.stone-block, .inventory-hotbar i.stone-block, i.hotbar-item-icon.stone-block {
+          display: inline-block; width: 20px; height: 20px; flex: 0 0 20px; border-radius: 1px;
+          box-shadow: inset 2px 2px #ffffff38, inset -3px -3px #0005;
+        }
+        .game-shell i.grass-block { background: linear-gradient(#69a83d 0 32%, #785236 32%); }
+        .game-shell i.stone-block { background: repeating-linear-gradient(135deg, #969b9e 0 4px, #737b81 4px 7px, #868d90 7px 11px); }
+      `}</style>
       <canvas ref={canvasRef} className="game-canvas" aria-label="3D grasslands game canvas" tabIndex={0} />
       <div ref={mobLabelRef} className="mob-label">kill me to get tokens!</div>
       {!error && !paused && !chatOpen && !inventoryOpen && <div className="crosshair" aria-hidden="true" />}
