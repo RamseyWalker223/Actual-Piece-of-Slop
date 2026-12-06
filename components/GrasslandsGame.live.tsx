@@ -8,6 +8,10 @@ const JUMP_SPEED = 7.5;
 const GRAVITY = 20;
 const MOUSE_SENSITIVITY = 0.0022;
 const SKY: Vec3 = [0.45, 0.72, 0.94];
+const NETHER_SKY: Vec3 = [0.28, 0.055, 0.045];
+const GRASSLANDS_GATE_X = 10;
+const NETHER_GATE_X = 10000;
+const isNether = (x: number) => x >= NETHER_GATE_X / 2;
 
 type Vec3 = [number, number, number];
 type Mesh = { buffer: WebGLBuffer; vertexCount: number; mode: number };
@@ -239,7 +243,9 @@ function makeGround(gl: WebGLRenderingContext, centerX: number, centerZ: number,
   for (let z = centerZ - radius; z <= centerZ + radius; z += 1) {
     for (let x = centerX - radius; x <= centerX + radius; x += 1) {
       const variation = random01(hashCell(x, z));
-      const color: Vec3 = [0.08 + variation * 0.025, 0.36 + variation * 0.08, 0.065 + variation * 0.02];
+      const color: Vec3 = isNether(x * tileSize)
+        ? [0.25 + variation * 0.17, 0.05 + variation * 0.05, 0.045 + variation * 0.035]
+        : [0.08 + variation * 0.025, 0.36 + variation * 0.08, 0.065 + variation * 0.02];
       const left = x * tileSize;
       const back = z * tileSize;
       const a: Vec3 = [left, 0, back];
@@ -271,8 +277,15 @@ function makeGrass(gl: WebGLRenderingContext, centerX: number, centerZ: number, 
         const pz = (z + random01(seed)) * patchSize;
         seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
         const height = 0.18 + random01(seed) * 0.24;
-        pushVertex(vertices, [px, 0.008, pz], [0.075, 0.32, 0.045]);
-        pushVertex(vertices, [px + 0.035, height, pz + 0.02], [0.12, 0.48 + height * 0.22, 0.07]);
+        if (isNether(px)) {
+          if (blade === 0) {
+            pushVertex(vertices, [px, 0.008, pz], [0.36, 0.045, 0.025]);
+            pushVertex(vertices, [px + 0.09, height * 0.65, pz + 0.04], [1, 0.34, 0.06]);
+          }
+        } else {
+          pushVertex(vertices, [px, 0.008, pz], [0.075, 0.32, 0.045]);
+          pushVertex(vertices, [px + 0.035, height, pz + 0.02], [0.12, 0.48 + height * 0.22, 0.07]);
+        }
       }
     }
   }
@@ -615,6 +628,7 @@ export default function GrasslandsGame() {
   const [itemRefreshVersion, setItemRefreshVersion] = useState(0);
   const [placedItemStatus, setPlacedItemStatus] = useState<string | null>(null);
   const [nearComputer, setNearComputer] = useState(false);
+  const [gateDestination, setGateDestination] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -834,6 +848,13 @@ export default function GrasslandsGame() {
     const guidePosition: Vec3 = [2.5, 0, 0];
     const guideHitDistance = () => voxelHitDistance(position, [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)], [guidePosition[0], 0.92, guidePosition[2]], 0.92);
     const handMesh = makeHandCylinder(gl);
+    const gatePillar = makeBox(gl, [-0.17, 0.28, -0.2], [0.17, 2.9, 0.2], [0.085, 0.045, 0.13]);
+    const gateBeam = makeBox(gl, [-1.12, 0, -0.22], [1.12, 0.28, 0.22], [0.13, 0.07, 0.19]);
+    const gateField = makeBox(gl, [-0.78, 0.28, -0.06], [0.78, 2.9, 0.06], [0.43, 0.09, 0.75]);
+    const gateGlint = makeBox(gl, [-0.022, -0.22, -0.075], [0.022, 0.22, 0.075], [0.86, 0.52, 1]);
+    const nearGate = () => Math.hypot(position[0] - (isNether(position[0]) ? NETHER_GATE_X : GRASSLANDS_GATE_X), position[2]) < 3
+      && Math.abs(position[1] - EYE_HEIGHT) < 1.25;
+    let lastGateDestination: string | null = null;
     const tokenMesh = makeTokenSprite(gl);
     const tokenLogoMesh = makeTokenLogo(gl);
     const computerBodyMesh = makeBox(gl, [-0.9, 0.65, -0.12], [0.9, 1.85, 0.18], [0.075, 0.085, 0.08]);
@@ -926,6 +947,18 @@ export default function GrasslandsGame() {
           event.preventDefault();
           closeChat();
         }
+        return;
+      }
+      if (event.code === "KeyF" && !event.repeat && !pausedRef.current && playerHealth > 0 && nearGate()) {
+        event.preventDefault();
+        const returning = isNether(position[0]);
+        position.splice(0, 3, returning ? GRASSLANDS_GATE_X : NETHER_GATE_X, EYE_HEIGHT, 2.4);
+        verticalSpeed = 0;
+        clearKeys();
+        yaw = -Math.PI / 2;
+        pitch = 0;
+        localPlayerRef.current = { position: [...position], yaw, pitch };
+        setPlacedItemStatus(returning ? "Returned to the grasslands" : "Entered the Nether");
         return;
       }
       if (/^Digit[1-9]$/.test(event.code)) {
@@ -1309,7 +1342,7 @@ export default function GrasslandsGame() {
         }
         if (position[1] < EYE_HEIGHT) { position[1] = EYE_HEIGHT; verticalSpeed = 0; }
 
-        if (mobAlive) {
+        if (mobAlive && isNether(position[0]) === isNether(mobPosition[0])) {
           const toPlayerX = position[0] - mobPosition[0];
           const toPlayerZ = position[2] - mobPosition[2];
           const distanceToPlayer = Math.hypot(toPlayerX, toPlayerZ);
@@ -1364,6 +1397,12 @@ export default function GrasslandsGame() {
       }
       localPlayerRef.current = { position: [...position] as Vec3, yaw, pitch };
 
+      const inNether = isNether(position[0]);
+      const destination = nearGate() && playerHealth > 0 ? (inNether ? "the grasslands" : "the Nether") : null;
+      if (destination !== lastGateDestination) {
+        lastGateDestination = destination;
+        setGateDestination(destination);
+      }
       const isNearComputer = Math.hypot(position[0], position[2]) <= 2.8;
       if (isNearComputer !== wasNearComputer) {
         wasNearComputer = isNearComputer;
@@ -1393,7 +1432,7 @@ export default function GrasslandsGame() {
         canvas.height = displayHeight;
       }
       gl.viewport(0, 0, canvas.width, canvas.height);
-      const liveSky = runtimeConfigRef.current.skyColor;
+      const liveSky = inNether ? NETHER_SKY : runtimeConfigRef.current.skyColor;
       gl.clearColor(liveSky[0], liveSky[1], liveSky[2], 1);
       gl.uniform3f(skyLocation, liveSky[0], liveSky[1], liveSky[2]);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -1413,6 +1452,25 @@ export default function GrasslandsGame() {
       gl.uniformMatrix4fv(modelLocation, false, identityMatrix());
       if (groundMesh) drawMesh(gl, groundMesh);
       if (grassMesh) drawMesh(gl, grassMesh);
+      const gateX = inNether ? NETHER_GATE_X : GRASSLANDS_GATE_X;
+      if (Math.hypot(position[0] - gateX, position[2]) < 108) {
+        for (const side of [-0.95, 0.95]) {
+          gl.uniformMatrix4fv(modelLocation, false, translationMatrix(gateX + side, 0, 0));
+          drawMesh(gl, gatePillar);
+        }
+        for (const height of [0, 2.9]) {
+          gl.uniformMatrix4fv(modelLocation, false, translationMatrix(gateX, height, 0));
+          drawMesh(gl, gateBeam);
+        }
+        gl.uniformMatrix4fv(modelLocation, false, translationMatrix(gateX, 0, 0));
+        drawMesh(gl, gateField);
+        for (let i = 0; i < 7; i += 1) {
+          const height = 0.52 + ((time * 0.0008 + i * 0.69) % 2.12);
+          const offset = Math.sin(time * 0.002 + i * 2.4) * 0.69;
+          gl.uniformMatrix4fv(modelLocation, false, translationMatrix(gateX + offset, height, 0));
+          drawMesh(gl, gateGlint);
+        }
+      }
       for (const remotePlayer of remotePlayersRef.current) {
         if (remotePlayer.dead || remotePlayer.health <= 0) continue;
         gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(remotePlayer.position[0], remotePlayer.position[1] - EYE_HEIGHT, remotePlayer.position[2], -remotePlayer.yaw + Math.PI / 2));
@@ -1531,6 +1589,7 @@ export default function GrasslandsGame() {
       gl.deleteBuffer(playerSkinMesh.buffer);
       gl.deleteBuffer(guideMesh.buffer);
       gl.deleteBuffer(handMesh.buffer);
+      for (const mesh of [gatePillar, gateBeam, gateField, gateGlint]) gl.deleteBuffer(mesh.buffer);
       gl.deleteBuffer(tokenMesh.buffer);
       gl.deleteBuffer(tokenLogoMesh.buffer);
       gl.deleteBuffer(computerBodyMesh.buffer);
@@ -1626,6 +1685,9 @@ export default function GrasslandsGame() {
         <div className="controls" aria-hidden="true">
           <kbd>W A S D</kbd><span>move</span><kbd>SPACE</kbd><span>jump</span><kbd>E</kbd><span>inventory</span><kbd>ESC</kbd><span>pause</span>
         </div>
+      )}
+      {gateDestination && !paused && !chatOpen && !inventoryOpen && !error && (
+        <div className="interaction-hint">Press <kbd>F</kbd> to travel to {gateDestination}</div>
       )}
       {nearComputer && !paused && !chatOpen && !error && (
         <div className="interaction-hint">Click the computer to use ChatGPT</div>
