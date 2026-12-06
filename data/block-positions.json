@@ -372,7 +372,16 @@
         8.5
       ],
       "durability": 30
+    },
+    {
+      "item": "Stone Block",
+      "position": [
+        -5.5,
+        0.5,
+        -3.5
+      ],
+      "durability": 30
     }
   ],
-  "updatedAt": "2026-12-06T02:41:40.251Z"
+  "updatedAt": "2026-12-06T02:42:28.247Z"
 }
