@@ -979,6 +979,37 @@ export default function GrasslandsGame() {
       ([[7, 0, -5], [-8, 0, -4], [2, 0, -15]] as Vec3[]).map((home) => ({
         home, position: [...home], health: 12, respawn: 0, cooldown: 0, heading: 0,
       }));
+    const superman = { position: [0, 3, -5] as Vec3, health: 32, heading: 0, cooldown: 2, aim: null as Vec3 | null, beam: 0 };
+    const supermanMesh = (() => {
+      const vertices: number[] = [];
+      const blue: Vec3 = [0.06, 0.29, 0.94], red: Vec3 = [0.9, 0.025, 0.065];
+      appendBox(vertices, [-0.28, 0.55, -0.15], [0.28, 1.28, 0.15], blue);
+      appendBox(vertices, [-0.23, 1.28, -0.17], [0.23, 1.74, 0.17], [0.91, 0.67, 0.47]);
+      appendBox(vertices, [-0.24, 1.65, -0.18], [0.24, 1.82, 0.18], [0.035, 0.035, 0.06]);
+      appendBox(vertices, [-0.36, 0.13, -0.31], [0.36, 1.26, -0.16], red);
+      appendBox(vertices, [-0.19, 0.93, 0.15], [0.19, 1.19, 0.18], red);
+      appendBox(vertices, [-0.09, 0.99, 0.18], [0.09, 1.13, 0.2], [1, 0.83, 0.1]);
+      for (const side of [-1, 1]) {
+        const x = side * 0.14, arm = side * 0.38, eye = side * 0.09;
+        appendBox(vertices, [x - 0.10, 0.18, -0.12], [x + 0.10, 0.56, 0.12], blue);
+        appendBox(vertices, [x - 0.11, 0, -0.12], [x + 0.11, 0.2, 0.17], red);
+        appendBox(vertices, [arm - 0.10, 0.73, -0.11], [arm + 0.10, 1.26, 0.11], blue);
+        appendBox(vertices, [eye - 0.032, 1.49, 0.17], [eye + 0.032, 1.54, 0.19], red);
+      }
+      return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+    })();
+    const supermanLaser = uploadMesh(gl, null, [0, 0, 0, 1, 0.1, 0.14, 0, 0, 1, 1, 0.45, 0.35], gl.LINES);
+    const supermanEyes = (): Vec3 => [superman.position[0], superman.position[1] + 1.52, superman.position[2]];
+    const damageSuperman = (damage: number) => {
+      if (superman.health <= 0) return;
+      superman.health = Math.max(0, superman.health - damage);
+      if (superman.health === 0) {
+        placedItems.push({ item: RED_SPHERE_ITEM, position: [superman.position[0], 0.5, superman.position[2]], durability: RED_SPHERE_ITEM.maxDurability, metadata: { collectible: true } });
+        void saveGameState();
+      }
+      playSound('hit');
+      setPlacedItemStatus(superman.health ? `Superman: ${superman.health}/32 health` : 'Superman defeated! Walk over the Red Sphere to collect it.');
+    };
     const playerSkinMesh = makePlayerSkin(gl);
     const guideMesh = makePlayerSkin(gl, true);
     const guidePosition: Vec3 = [2.5, 0, 0];
@@ -1254,6 +1285,10 @@ export default function GrasslandsGame() {
         if (!equippedItem) playSound('punch');
 
         const aim: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
+        if (superman.health > 0) {
+          const distance = voxelHitDistance(position, aim, [superman.position[0], superman.position[1] + 0.9, superman.position[2]], 0.78);
+          if (distance > 0 && distance <= 2.8) { damageSuperman(equippedItem?.damage ?? 4); captureMouse(); return; }
+        }
         let targetBaddie: typeof baddies[number] | undefined;
         let closestBaddie = 2.8;
         for (const baddie of baddies) {
@@ -1304,6 +1339,7 @@ export default function GrasslandsGame() {
         let targetedItem: PlacedItem | null = null;
 
         for (const placedItem of placedItems) {
+          if (placedItem.metadata?.collectible === true) continue;
           const radius = placedItem.item.size / 2;
           const offsetX = position[0] - placedItem.position[0];
           const offsetY = position[1] - placedItem.position[1];
@@ -1473,6 +1509,7 @@ export default function GrasslandsGame() {
         }
         for (let pass = 0; pass < 3; pass += 1) {
           for (const placedItem of placedItems) {
+            if (placedItem.metadata?.collectible === true) continue;
             const itemRadius = placedItem.item.size / 2;
             const itemBottom = placedItem.position[1] - itemRadius;
             const itemTop = placedItem.position[1] + itemRadius;
@@ -1513,6 +1550,7 @@ export default function GrasslandsGame() {
 
         let supportHeight = citySupportHeight;
         for (const placedItem of placedItems) {
+          if (placedItem.metadata?.collectible === true) continue;
           const horizontalDistance = Math.hypot(
             position[0] - placedItem.position[0],
             position[2] - placedItem.position[2],
@@ -1611,6 +1649,48 @@ export default function GrasslandsGame() {
           }
         }
 
+        for (let index = placedItems.length - 1; index >= 0 && inventoryItemsRef.current.length < 27; index -= 1) {
+          const drop = placedItems[index];
+          if (drop.metadata?.collectible !== true || Math.hypot(position[0] - drop.position[0], position[1] - EYE_HEIGHT - drop.position[1], position[2] - drop.position[2]) > 1) continue;
+          updateInventory([...inventoryItemsRef.current, drop.item]);
+          placedItems.splice(index, 1);
+          playSound('pickup');
+          setPlacedItemStatus(`Collected ${drop.item.name}`);
+          void saveGameState();
+        }
+
+        if (superman.health > 0) {
+          superman.beam = Math.max(0, superman.beam - deltaTime);
+          const nearby = Math.hypot(...subtract(position, superman.position)) < 18;
+          if (!superman.aim) {
+            const angle = time * 0.00055;
+            superman.position = [Math.cos(angle) * 6, 2.4 + 1.5 * Math.sin(angle * 2), -5 + Math.sin(angle) * 6];
+            superman.heading = nearby ? Math.atan2(position[0] - superman.position[0], position[2] - superman.position[2]) : -angle;
+            if (nearby) {
+              superman.cooldown -= deltaTime;
+              if (superman.cooldown <= 0) {
+                superman.aim = [position[0], position[1] - 0.55, position[2]];
+                superman.cooldown = 0.65;
+                playSound('select');
+                setPlacedItemStatus('Superman is lining up his eye lasers. Move!');
+              }
+            }
+          } else if (superman.beam === 0) {
+            superman.cooldown -= deltaTime;
+            if (superman.cooldown <= 0) {
+              if (superman.cooldown > -1) {
+                superman.beam = 0.16;
+                superman.cooldown = -2;
+                playSound('launch');
+                if (Math.hypot(...subtract([position[0], position[1] - 0.55, position[2]], superman.aim)) <= 0.85) takeDamage(Math.max(0, playerHealth - 14));
+              } else {
+                superman.aim = null;
+                superman.cooldown = 3;
+              }
+            }
+          }
+        }
+
         if (blast) {
           blast.remaining -= deltaTime;
           if (blast.remaining <= 0) blast = null;
@@ -1624,7 +1704,9 @@ export default function GrasslandsGame() {
             const distance = inside ? 0 : voxelHitDistance(shot.position, shot.direction, center, radius);
             if (distance >= 0) impact = Math.min(impact, distance);
           };
-          for (const placed of placedItems) testHit(placed.position, placed.item.size / 2);
+          for (const placed of placedItems) if (placed.metadata?.collectible !== true) testHit(placed.position, placed.item.size / 2);
+          const supermanCenter: Vec3 = [superman.position[0], superman.position[1] + 0.9, superman.position[2]];
+          if (superman.health > 0) testHit(supermanCenter, 0.75);
           if (mobAlive) testHit([mobPosition[0], 0.9, mobPosition[2]], 0.9);
           for (const baddie of baddies) if (baddie.health > 0) testHit([baddie.position[0], 0.66, baddie.position[2]], 0.66);
           const travel = Math.min(impact, deltaTime * 22);
@@ -1637,6 +1719,7 @@ export default function GrasslandsGame() {
             rocket = null;
             playSound('blast');
             const inBlast = (target: Vec3) => Math.hypot(...subtract(target, center)) <= 2.4;
+            if (superman.health > 0 && inBlast(supermanCenter)) damageSuperman(ROCKET_LAUNCHER.damage);
             if (mobAlive && inBlast([mobPosition[0], 0.9, mobPosition[2]])) {
               mobHealth = Math.max(0, mobHealth - ROCKET_LAUNCHER.damage);
               if (mobHealth === 0) {
@@ -1772,9 +1855,25 @@ export default function GrasslandsGame() {
         gl.uniformMatrix4fv(
           modelLocation,
           false,
-          translationMatrix(placedItem.position[0], placedItem.position[1], placedItem.position[2]),
+          placedItem.metadata?.collectible === true
+            ? translationRotationYMatrix(placedItem.position[0], placedItem.position[1] + Math.sin(time * 0.004) * 0.13, placedItem.position[2], time * 0.002)
+            : translationMatrix(placedItem.position[0], placedItem.position[1], placedItem.position[2]),
         );
         drawMesh(gl, itemModel);
+      }
+      if (superman.health > 0 && !inNether) {
+        gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(...superman.position, superman.heading));
+        drawMesh(gl, supermanMesh);
+        if (superman.aim && superman.beam > 0) {
+          const eyes = supermanEyes();
+          for (const side of [-0.09, 0.09]) {
+            const start: Vec3 = [eyes[0] + side * Math.cos(superman.heading) + 0.2 * Math.sin(superman.heading), eyes[1], eyes[2] - side * Math.sin(superman.heading) + 0.2 * Math.cos(superman.heading)];
+            const model = translationMatrix(...start);
+            [model[8], model[9], model[10]] = subtract(superman.aim, start);
+            gl.uniformMatrix4fv(modelLocation, false, model);
+            drawMesh(gl, supermanLaser);
+          }
+        }
       }
       const walkingBob = pausedRef.current ? 0 : Math.abs(Math.sin(time * 0.008)) * 0.045;
       for (const baddie of baddies) {
@@ -1868,6 +1967,8 @@ export default function GrasslandsGame() {
       gl.deleteBuffer(royalCity.mesh.buffer);
       gl.deleteBuffer(baddieMesh.buffer);
       gl.deleteBuffer(baddieEyeMesh.buffer);
+      gl.deleteBuffer(supermanMesh.buffer);
+      gl.deleteBuffer(supermanLaser.buffer);
       gl.deleteBuffer(playerSkinMesh.buffer);
       gl.deleteBuffer(guideMesh.buffer);
       gl.deleteBuffer(handMesh.buffer);
