@@ -341,7 +341,7 @@
         0.5,
         0.5
       ],
-      "durability": 20
+      "durability": 30
     },
     {
       "item": "Stone Block",
@@ -351,6 +351,15 @@
         1.5
       ],
       "durability": 30
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        1.5,
+        0.5,
+        2.5
+      ],
+      "durability": 20
     },
     {
       "item": "Grass Block",
@@ -387,52 +396,7 @@
         0.5
       ],
       "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -2.5,
-        0.5,
-        11.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -2.5,
-        1.5,
-        11.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -2.5,
-        2.5,
-        11.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -3.5,
-        0.5,
-        11.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -1.5,
-        0.5,
-        11.5
-      ],
-      "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T01:08:28.852Z"
+  "updatedAt": "2026-12-06T01:08:31.786Z"
 }
