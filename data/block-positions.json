@@ -8,7 +8,7 @@
         0.5,
         1.5
       ],
-      "durability": 74
+      "durability": 68
     },
     {
       "item": "Red Sphere",
@@ -98,8 +98,323 @@
         0.5,
         13.5
       ],
-      "durability": 77
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        8.5,
+        0.5,
+        -11.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        7.5,
+        0.5,
+        -11.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        10.5,
+        0.5,
+        -11.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        11.5,
+        0.5,
+        -11.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        10.5,
+        1.5,
+        -11.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        16.5,
+        0.5,
+        -11.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        17.5,
+        0.5,
+        -9.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        18.5,
+        0.5,
+        -9.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        18.5,
+        0.5,
+        -8.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        19.5,
+        0.5,
+        -8.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        18.5,
+        0.5,
+        -7.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        19.5,
+        0.5,
+        -6.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        20.5,
+        0.5,
+        -6.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        21.5,
+        0.5,
+        -5.5
+      ],
+      "durability": 80
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        23.5,
+        0.5,
+        -3.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        23.5,
+        0.5,
+        -2.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        23.5,
+        0.5,
+        -1.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        23.5,
+        0.5,
+        -0.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        24.5,
+        0.5,
+        -0.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        26.5,
+        0.5,
+        -1.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        27.5,
+        0.5,
+        -1.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        25.5,
+        0.5,
+        -0.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        24.5,
+        0.5,
+        0.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        24.5,
+        0.5,
+        1.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        25.5,
+        0.5,
+        1.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        26.5,
+        0.5,
+        1.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        26.5,
+        0.5,
+        2.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        24.5,
+        0.5,
+        3.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        24.5,
+        0.5,
+        4.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        25.5,
+        0.5,
+        4.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        25.5,
+        0.5,
+        2.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        26.5,
+        0.5,
+        3.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        26.5,
+        0.5,
+        4.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        26.5,
+        0.5,
+        5.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        25.5,
+        0.5,
+        5.5
+      ],
+      "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T00:57:37.441Z"
+  "updatedAt": "2026-12-06T00:57:37.687Z"
 }
