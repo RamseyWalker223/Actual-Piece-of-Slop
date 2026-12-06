@@ -671,9 +671,70 @@ function makePlayerSkin(gl: WebGLRenderingContext, guide = false): Mesh {
   return uploadMesh(gl, null, vertices, gl.TRIANGLES);
 }
 
+const GAME_SOUNDS = {
+  hurt: [185, 55, 0.24, 0.19, 'sawtooth'],
+  step: [92, 44, 0.065, 0.065, 'triangle'],
+  jump: [145, 340, 0.13, 0.11, 'triangle'],
+  land: [116, 42, 0.11, 0.12, 'triangle'],
+  punch: [130, 62, 0.09, 0.10, 'triangle'],
+  hit: [245, 75, 0.12, 0.14, 'square'],
+  launch: [110, 390, 0.21, 0.13, 'sawtooth'],
+  blast: [86, 28, 0.32, 0.19, 'sawtooth'],
+  place: [210, 105, 0.10, 0.12, 'triangle'],
+  break: [290, 48, 0.16, 0.12, 'sawtooth'],
+  pickup: [490, 980, 0.19, 0.13, 'sine'],
+  portal: [105, 610, 0.43, 0.12, 'triangle'],
+  flightOn: [240, 570, 0.19, 0.10, 'sine'],
+  flightOff: [570, 240, 0.19, 0.10, 'sine'],
+  select: [525, 430, 0.055, 0.085, 'sine'],
+  respawn: [255, 765, 0.30, 0.12, 'sine'],
+} as const;
+
 export default function GrasslandsGame() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mobLabelRef = useRef<HTMLDivElement>(null);
+  const playSoundRef = useRef<(sound: keyof typeof GAME_SOUNDS) => void>(() => {});
+
+  useEffect(() => {
+    let audio: AudioContext | null = null;
+    let output: DynamicsCompressorNode | null = null;
+    const unlock = () => {
+      try {
+        if (!audio) {
+          audio = new AudioContext();
+          output = audio.createDynamicsCompressor();
+          output.connect(audio.destination);
+        }
+        if (audio.state !== 'running') void audio.resume().catch(() => {});
+      } catch { /* Audio is optional. */ }
+    };
+    playSoundRef.current = (sound) => {
+      if (!audio || !output || audio.state !== 'running') return;
+      const [start, end, duration, volume, waveform] = GAME_SOUNDS[sound];
+      const now = audio.currentTime;
+      const oscillator = audio.createOscillator();
+      const envelope = audio.createGain();
+      oscillator.type = waveform;
+      oscillator.frequency.setValueAtTime(start, now);
+      oscillator.frequency.exponentialRampToValueAtTime(end, now + duration);
+      envelope.gain.setValueAtTime(0.001, now);
+      envelope.gain.linearRampToValueAtTime(volume, now + 0.008);
+      envelope.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      oscillator.connect(envelope);
+      envelope.connect(output);
+      oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
+      oscillator.start(now);
+      oscillator.stop(now + duration);
+    };
+    window.addEventListener('keydown', unlock, true);
+    window.addEventListener('pointerdown', unlock, true);
+    return () => {
+      window.removeEventListener('keydown', unlock, true);
+      window.removeEventListener('pointerdown', unlock, true);
+      playSoundRef.current = () => {};
+      if (audio) void audio.close().catch(() => {});
+    };
+  }, []);
   const pausedRef = useRef(false);
   const chatOpenRef = useRef(false);
   const inventoryOpenRef = useRef(false);
@@ -968,6 +1029,15 @@ export default function GrasslandsGame() {
     let fallbackTurnY = 0;
     let playerHealth = networkCombatRef.current.health;
     let respawnIn = 0;
+    let stepDistance = 0;
+    const playSound = (sound: keyof typeof GAME_SOUNDS) => playSoundRef.current(sound);
+    const takeDamage = (nextHealth: number) => {
+      if (nextHealth < playerHealth) playSound('hurt');
+      playerHealth = nextHealth;
+      networkCombatRef.current.health = nextHealth;
+      setHealth(nextHealth);
+      if (nextHealth === 0) { respawnIn = 1.8; keys.clear(); }
+    };
 
     const saveGameState = async () => {
       const state: PersistentGameState = {
@@ -1021,6 +1091,8 @@ export default function GrasslandsGame() {
       yaw = Math.PI / 2;
       pitch = 0;
       localPlayerRef.current = { position: [...position], yaw, pitch };
+      stepDistance = 0;
+      playSound('portal');
       setPlacedItemStatus(returning ? "Returned to the grasslands" : "Entered the Nether");
     };
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1046,6 +1118,7 @@ export default function GrasslandsGame() {
       if (event.code === "KeyG" && !event.repeat && !pausedRef.current && playerHealth > 0) {
         event.preventDefault();
         flying = !flying;
+        playSound(flying ? 'flightOn' : 'flightOff');
         verticalSpeed = 0;
         jumpWasDown = keys.has("Space");
         setPlacedItemStatus(flying ? "Flight on · Space to rise, Left Shift to descend" : "Flight off");
@@ -1053,6 +1126,7 @@ export default function GrasslandsGame() {
       }
       if (/^Digit[1-9]$/.test(event.code)) {
         const slot = Number(event.code.slice(-1)) - 1;
+        if (selectedSlotRef.current !== slot) playSound('select');
         selectedSlotRef.current = slot;
         setSelectedSlot(slot);
         event.preventDefault();
@@ -1169,13 +1243,15 @@ export default function GrasslandsGame() {
         const equippedItem = hotbarItemsRef.current[selectedSlotRef.current];
         if (equippedItem === ROCKET_LAUNCHER) {
           if (!rocket && !blast) {
+            playSound('launch');
             rocket = { position: [...position], direction: [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)], remaining: 32 };
           }
           captureMouse();
           return;
         }
         punchStartedAt = performance.now();
-        if (hitNetworkPlayer(2.8, equippedItem?.damage ?? 4)) { captureMouse(); return; }
+        if (hitNetworkPlayer(2.8, equippedItem?.damage ?? 4)) { playSound('hit'); captureMouse(); return; }
+        if (!equippedItem) playSound('punch');
 
         const aim: Vec3 = [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)];
         let targetBaddie: typeof baddies[number] | undefined;
@@ -1190,6 +1266,7 @@ export default function GrasslandsGame() {
           }
         }
         if (targetBaddie) {
+          playSound('hit');
           targetBaddie.health = Math.max(0, targetBaddie.health - (equippedItem?.damage ?? 4));
           if (targetBaddie.health === 0) targetBaddie.respawn = 20;
           setPlacedItemStatus(targetBaddie.health ? `Baddie: ${targetBaddie.health}/12 health` : "Baddie defeated!");
@@ -1205,6 +1282,7 @@ export default function GrasslandsGame() {
             ? (Math.cos(yaw) * toMobX + Math.sin(yaw) * toMobZ) / distanceToMob
             : 1;
           if (distanceToMob <= 2.5 && facingMob > 0.82) {
+            playSound('hit');
             mobHealth -= equippedItem ? equippedItem.damage : 4;
             if (mobHealth <= 0) {
               mobAlive = false;
@@ -1249,6 +1327,7 @@ export default function GrasslandsGame() {
             `${targetedItem.item.name}: ${targetedItem.durability}/${targetedItem.item.maxDurability} durability`,
           );
           if (targetedItem.durability === 0) {
+            playSound('break');
             placedItems.splice(placedItems.indexOf(targetedItem), 1);
           }
           captureMouse();
@@ -1308,6 +1387,7 @@ export default function GrasslandsGame() {
               position: placementPosition,
               durability: equippedItem.maxDurability,
             });
+            playSound('place');
             setPlacedItemStatus(`Placed ${equippedItem.name}: ${equippedItem.maxDurability}/${equippedItem.maxDurability} durability`);
             captureMouse();
             return;
@@ -1335,13 +1415,13 @@ export default function GrasslandsGame() {
       if (networkSelf) {
         if (networkSelf.tokens !== tokenCountRef.current) { tokenCountRef.current = networkSelf.tokens; setTokenCount(networkSelf.tokens); }
         if (networkSelf.health < playerHealth || (networkSelf.dead && playerHealth > 0)) {
-          playerHealth = networkSelf.health; networkCombatRef.current.health = playerHealth; setHealth(playerHealth);
-          if (playerHealth === 0) { respawnIn = 1.8; keys.clear(); }
+          takeDamage(networkSelf.dead ? 0 : networkSelf.health);
         }
       }
       if (playerHealth === 0) {
         respawnIn -= deltaTime;
         if (respawnIn <= 0) {
+          playSound('respawn');
           position.splice(0, 3, 0, EYE_HEIGHT, 5); playerHealth = 100;
           networkCombatRef.current.health = 100; networkCombatRef.current.respawn = true; setHealth(100);
         }
@@ -1453,10 +1533,14 @@ export default function GrasslandsGame() {
         if (flying) {
           verticalSpeed = (Number(jumpIsDown) - Number(keys.has("ShiftLeft"))) * 6;
         } else {
-          if (jumpIsDown && !jumpWasDown && isSupported) verticalSpeed = runtimeConfigRef.current.jumpSpeed;
+          if (jumpIsDown && !jumpWasDown && isSupported) {
+            verticalSpeed = runtimeConfigRef.current.jumpSpeed;
+            playSound('jump');
+          }
           verticalSpeed -= runtimeConfigRef.current.gravity * deltaTime;
         }
         jumpWasDown = jumpIsDown;
+        const fallingSpeed = verticalSpeed;
         position[1] += verticalSpeed * deltaTime;
         const feetAfterGravity = position[1] - EYE_HEIGHT;
         if (verticalSpeed <= 0 && supportHeight > 0 && feetBeforeGravity >= supportHeight - 0.08 && feetAfterGravity <= supportHeight) {
@@ -1464,6 +1548,15 @@ export default function GrasslandsGame() {
           verticalSpeed = 0;
         }
         if (position[1] < EYE_HEIGHT) { position[1] = EYE_HEIGHT; verticalSpeed = 0; }
+        if (!flying && fallingSpeed < -2 && verticalSpeed === 0) {
+          playSound('land');
+          stepDistance = 0;
+        } else if (!flying && isSupported && verticalSpeed === 0 && movementLength > 0) {
+          stepDistance += Math.hypot(position[0] - beforeMove[0], position[2] - beforeMove[2]);
+          if (stepDistance >= 2.35) { playSound('step'); stepDistance = 0; }
+        } else if (flying || !isSupported || verticalSpeed !== 0) {
+          stepDistance = 0;
+        }
 
         // Check where the movement segment crosses the portal plane so fast movement cannot skip it.
         if ((beforeMove[2] > 0 && position[2] <= 0) || (beforeMove[2] < 0 && position[2] >= 0)) {
@@ -1513,10 +1606,8 @@ export default function GrasslandsGame() {
           }
           if (chasing && distance < 1.25 && position[1] - EYE_HEIGHT < 1.3 && baddie.cooldown === 0) {
             baddie.cooldown = 1.35;
-            playerHealth = Math.max(0, playerHealth - 8);
-            networkCombatRef.current.health = playerHealth;
-            setHealth(playerHealth);
-            if (playerHealth === 0) { respawnIn = 1.8; keys.clear(); break; }
+            takeDamage(Math.max(0, playerHealth - 8));
+            if (playerHealth <= 0) break;
           }
         }
 
@@ -1544,6 +1635,7 @@ export default function GrasslandsGame() {
             const center = shot.position;
             blast = { position: center, remaining: 0.24 };
             rocket = null;
+            playSound('blast');
             const inBlast = (target: Vec3) => Math.hypot(...subtract(target, center)) <= 2.4;
             if (mobAlive && inBlast([mobPosition[0], 0.9, mobPosition[2]])) {
               mobHealth = Math.max(0, mobHealth - ROCKET_LAUNCHER.damage);
