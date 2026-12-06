@@ -543,7 +543,7 @@ function drawMesh(gl: WebGLRenderingContext, mesh: Mesh): void {
   gl.drawArrays(mesh.mode, 0, mesh.vertexCount);
 }
 
-function makePlayerSkin(gl: WebGLRenderingContext): Mesh {
+function makePlayerSkin(gl: WebGLRenderingContext, guide = false): Mesh {
   const vertices: number[] = [];
   const box = (minimum: Vec3, maximum: Vec3, color: Vec3) => {
     const [x0, y0, z0] = minimum, [x1, y1, z1] = maximum;
@@ -554,9 +554,20 @@ function makePlayerSkin(gl: WebGLRenderingContext): Mesh {
     ];
     for (const [a,b,c,d] of faces) { pushVertex(vertices,a,color); pushVertex(vertices,b,color); pushVertex(vertices,c,color); pushVertex(vertices,a,color); pushVertex(vertices,c,color); pushVertex(vertices,d,color); }
   };
-  box([-0.28,0.72,-0.16],[0.28,1.32,0.16],[0.1,0.42,0.82]); box([-0.22,1.32,-0.15],[0.22,1.76,0.15],[0.88,0.64,0.44]);
+  box([-0.28,0.72,-0.16],[0.28,1.32,0.16],guide ? [0.06,0.62,0.54] : [0.1,0.42,0.82]); box([-0.22,1.32,-0.15],[0.22,1.76,0.15],[0.88,0.64,0.44]);
   box([-0.23,1.66,-0.16],[0.23,1.8,0.16],[0.12,0.07,0.035]); box([-0.22,0.05,-0.14],[-0.02,0.72,0.14],[0.11,0.16,0.3]);
   box([0.02,0.05,-0.14],[0.22,0.72,0.14],[0.11,0.16,0.3]); box([-0.48,0.72,-0.12],[-0.28,1.28,0.12],[0.88,0.64,0.44]); box([0.28,0.72,-0.12],[0.48,1.28,0.12],[0.88,0.64,0.44]);
+  if (guide) {
+    const hair: Vec3 = [0.055, 0.038, 0.052];
+    box([-0.245,1.72,-0.19],[0.245,1.84,0.17],hair);
+    box([-0.245,1.12,-0.21],[0.245,1.75,-0.16],hair);
+    box([-0.25,1.29,-0.16],[-0.19,1.76,0.16],hair);
+    box([0.19,1.36,-0.16],[0.25,1.76,0.16],hair);
+    box([0.15,1.69,0.17],[0.24,1.725,0.185],[1,0.75,0.25]);
+    for (const x of [-0.09, 0.09]) box([x-0.024,1.55,0.15],[x+0.024,1.58,0.163],hair);
+    box([-0.045,1.43,0.15],[0.045,1.45,0.163],[0.58,0.23,0.22]);
+    box([-0.05,0.76,0.16],[0.05,1.29,0.18],[0.93,0.88,0.74]);
+  }
   return uploadMesh(gl, null, vertices, gl.TRIANGLES);
 }
 
@@ -805,6 +816,9 @@ export default function GrasslandsGame() {
         home, position: [...home], health: 12, respawn: 0, cooldown: 0, heading: 0,
       }));
     const playerSkinMesh = makePlayerSkin(gl);
+    const guideMesh = makePlayerSkin(gl, true);
+    const guidePosition: Vec3 = [2.5, 0, 0];
+    const guideHitDistance = () => voxelHitDistance(position, [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)], [guidePosition[0], 0.92, guidePosition[2]], 0.92);
     const handMesh = makeHandCylinder(gl);
     const tokenMesh = makeTokenSprite(gl);
     const tokenLogoMesh = makeTokenLogo(gl);
@@ -992,6 +1006,12 @@ export default function GrasslandsGame() {
       event.preventDefault();
       canvas.focus();
       if (event.button === 0 && !pausedRef.current && playerHealth > 0) {
+        const guideDistance = guideHitDistance();
+        if (guideDistance > 0 && guideDistance <= 2.8) {
+          setPlacedItemStatus("Mei: Welcome to the grasslands! The computer next to me can help you change the world.");
+          captureMouse();
+          return;
+        }
         const toComputerX = -position[0];
         const toComputerZ = -position[2];
         const distanceToComputer = Math.hypot(toComputerX, toComputerZ);
@@ -1399,6 +1419,8 @@ export default function GrasslandsGame() {
       drawMesh(gl, computerKeyboardMesh);
       gl.uniformMatrix4fv(modelLocation, false, translationMatrix(0, 1.25, 0.245));
       drawMesh(gl, computerLogoMesh);
+      gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(...guidePosition, Math.atan2(position[0] - guidePosition[0], position[2] - guidePosition[2])));
+      drawMesh(gl, guideMesh);
       for (const drop of networkDropsRef.current) {
         const bob = Math.sin(time * 0.0035 + drop.createdAt) * 0.1;
         gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(drop.position[0], drop.position[1] + bob, drop.position[2], time * 0.0018));
@@ -1493,6 +1515,7 @@ export default function GrasslandsGame() {
       gl.deleteBuffer(baddieMesh.buffer);
       gl.deleteBuffer(baddieEyeMesh.buffer);
       gl.deleteBuffer(playerSkinMesh.buffer);
+      gl.deleteBuffer(guideMesh.buffer);
       gl.deleteBuffer(handMesh.buffer);
       gl.deleteBuffer(tokenMesh.buffer);
       gl.deleteBuffer(tokenLogoMesh.buffer);
