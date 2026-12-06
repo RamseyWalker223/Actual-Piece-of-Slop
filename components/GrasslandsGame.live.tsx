@@ -200,7 +200,9 @@ function createProgram(gl: WebGLRenderingContext): WebGLProgram {
 
     void main() {
       float fog = smoothstep(52.0, 108.0, vDistance);
-      gl_FragColor = vec4(mix(vColor, uSkyColor, fog), 1.0);
+      vec3 shaded = mix(vColor, uSkyColor, fog);
+      vec3 palette = floor(shaded * 24.0 + 0.5) / 24.0;
+      gl_FragColor = vec4(mix(palette, uSkyColor, smoothstep(0.85, 1.0, fog)), 1.0);
     }
   `);
 
@@ -876,7 +878,7 @@ export default function GrasslandsGame() {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const gl = canvas.getContext("webgl", { antialias: true, alpha: false });
+    const gl = canvas.getContext("webgl", { antialias: false, alpha: false });
     if (!gl) {
       setError("WebGL is unavailable. Enable hardware acceleration or try a modern browser.");
       return;
@@ -1582,9 +1584,10 @@ export default function GrasslandsGame() {
         grassMesh = makeGrass(gl, grassCenterX, grassCenterZ, grassMesh);
       }
 
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
-      const displayWidth = Math.max(1, Math.round(canvas.clientWidth * pixelRatio));
-      const displayHeight = Math.max(1, Math.round(canvas.clientHeight * pixelRatio));
+      // Render the world at one sample per roughly three CSS pixels; the HUD stays full resolution.
+      const pixelSize = 3;
+      const displayWidth = Math.max(1, Math.round(canvas.clientWidth / pixelSize));
+      const displayHeight = Math.max(1, Math.round(canvas.clientHeight / pixelSize));
       if (canvas.width !== displayWidth || canvas.height !== displayHeight) {
         canvas.width = displayWidth;
         canvas.height = displayHeight;
@@ -1780,6 +1783,7 @@ export default function GrasslandsGame() {
   return (
     <section className={`game-shell ${paused ? "is-paused" : "is-playing"}${mouseCaptured ? " is-captured" : ""}`} aria-label="Endless Grasslands game">
       <style>{`
+        .game-shell .game-canvas { image-rendering: crisp-edges; image-rendering: pixelated; }
         .inventory-catalog i.grass-block, .inventory-grid i.grass-block, .inventory-hotbar i.grass-block, i.hotbar-item-icon.grass-block,
         .inventory-catalog i.stone-block, .inventory-grid i.stone-block, .inventory-hotbar i.stone-block, i.hotbar-item-icon.stone-block {
           display: inline-block; width: 20px; height: 20px; flex: 0 0 20px; border-radius: 1px;
