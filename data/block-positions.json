@@ -234,7 +234,34 @@
         5.5
       ],
       "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        10.5,
+        1.5,
+        5.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Stone Block",
+      "position": [
+        10.5,
+        0.5,
+        6.5
+      ],
+      "durability": 30
+    },
+    {
+      "item": "Stone Block",
+      "position": [
+        10.5,
+        1.5,
+        6.5
+      ],
+      "durability": 30
     }
   ],
-  "updatedAt": "2026-12-06T00:55:19.081Z"
+  "updatedAt": "2026-12-06T00:55:22.114Z"
 }
