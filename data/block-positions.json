@@ -1854,7 +1854,25 @@
         -12.5
       ],
       "durability": 80
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        -7.5,
+        1.5,
+        9.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        -8.5,
+        1.5,
+        9.5
+      ],
+      "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T03:31:53.559Z"
+  "updatedAt": "2026-12-06T03:32:11.568Z"
 }
