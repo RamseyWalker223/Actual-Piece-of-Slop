@@ -648,6 +648,32 @@ function makeSuperman(gl: WebGLRenderingContext): Mesh {
   return uploadMesh(gl, null, vertices, gl.TRIANGLES);
 }
 
+const GOD_POSITION: Vec3 = [6, 2.1, -4];
+
+function makeGod(gl: WebGLRenderingContext): Mesh {
+  const vertices: number[] = [];
+  appendBox(vertices, [-0.24, 0.22, -0.18], [0.24, 0.69, 0.18], [0.65, 0.43, 0.27]);
+  appendBox(vertices, [-0.25, 0.29, -0.2], [0.25, 0.43, 0.216], [0.93, 0.91, 1]);
+  appendBox(vertices, [-0.25, 0.64, -0.2], [0.25, 0.75, 0.2], [0.93, 0.91, 1]);
+  for (const x of [-0.1, 0.1]) {
+    appendBox(vertices, [x - 0.03, 0.5, 0.18], [x + 0.03, 0.55, 0.19], [1, 0.91, 0.45]);
+  }
+  appendBox(vertices, [-0.39, -1.1, -0.26], [0.39, 0.24, 0.26], [0.23, 0.16, 0.51]);
+  appendBox(vertices, [-0.61, -0.36, -0.18], [0.61, 0.17, 0.18], [0.34, 0.26, 0.65]);
+  appendBox(vertices, [-0.4, -0.46, -0.27], [0.4, -0.35, 0.27], [0.93, 0.68, 0.24]);
+  for (const [x, y] of [[0, -0.05], [-0.2, -0.65], [0.16, -0.83], [-0.08, -0.96]]) {
+    const color: Vec3 = [1, 0.87, 0.45];
+    for (const point of [[x, y + 0.072, 0.27], [x - 0.04, y, 0.27], [x, y - 0.072, 0.27], [x, y + 0.072, 0.27], [x, y - 0.072, 0.27], [x + 0.04, y, 0.27]] as Vec3[]) pushVertex(vertices, point, color);
+  }
+  for (let i = 0; i < 32; i += 1) {
+    const a = i * Math.PI / 16, b = (i + 1) * Math.PI / 16;
+    const point = (angle: number, radius: number): Vec3 => [Math.cos(angle) * radius, 0.53 + Math.sin(angle) * radius, -0.23];
+    const inner = point(a, 0.49), outer = point(a, 0.56), nextInner = point(b, 0.49), nextOuter = point(b, 0.56);
+    for (const vertex of [inner, outer, nextOuter, inner, nextOuter, nextInner]) pushVertex(vertices, vertex, [1, 0.79, 0.28]);
+  }
+  return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+}
+
 function drawMesh(gl: WebGLRenderingContext, mesh: Mesh): void {
   gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffer);
   gl.enableVertexAttribArray(0);
@@ -701,6 +727,7 @@ export default function GrasslandsGame() {
   const [itemRefreshVersion, setItemRefreshVersion] = useState(0);
   const [placedItemStatus, setPlacedItemStatus] = useState<string | null>(null);
   const [nearComputer, setNearComputer] = useState(false);
+  const [nearGod, setNearGod] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -1003,6 +1030,9 @@ export default function GrasslandsGame() {
     let playerHealth = networkCombatRef.current.health;
     let respawnIn = 0;
     const supermanMesh = makeSuperman(gl);
+    const godMesh = makeGod(gl);
+    const godInReach = () => Math.hypot(...subtract(position, GOD_POSITION)) <= 3;
+    let wasNearGod = false;
     const flyer: Vec3 = [0, 0, 0];
     const diveTarget: Vec3 = [0, 0, 0];
     let orbitAngle = yaw;
@@ -1351,6 +1381,17 @@ export default function GrasslandsGame() {
         if (event.code === "Escape") {
           event.preventDefault();
           closeChat();
+        }
+        return;
+      }
+      if (event.code === "KeyF" && !pausedRef.current && playerHealth > 0 && godInReach()) {
+        event.preventDefault();
+        if (!event.repeat) {
+          const missingHealth = 100 - playerHealth;
+          playerHealth = 100;
+          networkCombatRef.current.health = playerHealth;
+          setHealth(playerHealth);
+          setPlacedItemStatus(missingHealth > 0 ? `God's blessing restored ${missingHealth} health.` : 'God says: “Go in peace, traveler.”');
         }
         return;
       }
@@ -1766,6 +1807,11 @@ export default function GrasslandsGame() {
       }
       localPlayerRef.current = { position: [...position] as Vec3, yaw, pitch };
 
+      const isNearGod = playerHealth > 0 && godInReach();
+      if (isNearGod !== wasNearGod) {
+        wasNearGod = isNearGod;
+        setNearGod(isNearGod);
+      }
       const isNearComputer = Math.hypot(position[0], position[2]) <= 2.8;
       if (isNearComputer !== wasNearComputer) {
         wasNearComputer = isNearComputer;
@@ -1875,6 +1921,11 @@ export default function GrasslandsGame() {
       suitPose[8] *= Math.cos(lean); suitPose[9] = -Math.sin(lean); suitPose[10] *= Math.cos(lean);
       gl.uniformMatrix4fv(modelLocation, false, suitPose);
       if (flyerHealth > 0) drawMesh(gl, supermanMesh);
+      gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(
+        GOD_POSITION[0], GOD_POSITION[1] + Math.sin(time * 0.002) * 0.16, GOD_POSITION[2],
+        Math.atan2(position[0] - GOD_POSITION[0], position[2] - GOD_POSITION[2]),
+      ));
+      drawMesh(gl, godMesh);
       const walkingBob = pausedRef.current ? 0 : Math.abs(Math.sin(time * 0.008)) * 0.045;
       if (mobAlive) {
         gl.uniformMatrix4fv(modelLocation, false, translationMatrix(mobPosition[0], walkingBob, mobPosition[2]));
@@ -1962,6 +2013,7 @@ export default function GrasslandsGame() {
       if (tracer) gl.deleteBuffer(tracer.buffer);
       gl.deleteBuffer(starburstMesh.buffer);
       gl.deleteBuffer(supermanMesh.buffer);
+      gl.deleteBuffer(godMesh.buffer);
       gl.deleteBuffer(mobMesh.buffer);
       gl.deleteBuffer(playerSkinMesh.buffer);
       gl.deleteBuffer(handMesh.buffer);
@@ -2095,6 +2147,9 @@ export default function GrasslandsGame() {
         <div className="controls" aria-hidden="true">
           <kbd>W A S D</kbd><span>move</span><kbd>SPACE</kbd><span>jump</span><kbd>E</kbd><span>inventory</span><kbd>ESC</kbd><span>pause</span>
         </div>
+      )}
+      {nearGod && !paused && !chatOpen && !inventoryOpen && !error && health > 0 && (
+        <div className="interaction-hint"><kbd>F</kbd> · Ask God for a blessing</div>
       )}
       {nearComputer && !paused && !chatOpen && !error && (
         <div className="interaction-hint">{(selectedItem === BOMB_ITEM || selectedItem === RIFLE_ITEM || selectedItem === SWORD_ITEM || selectedItem === AXE_ITEM) ? "Switch slots to use the computer" : "Click the computer to use ChatGPT"}</div>
