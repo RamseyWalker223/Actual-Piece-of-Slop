@@ -559,13 +559,24 @@ const SWORD_REACH = 2.8;
 const SWORD_SWING_MS = 360;
 const AXE_REACH = 2.4;
 const AXE_SWING_MS = 560;
-const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, SWORD_ITEM, AXE_ITEM, FENCE_ITEM, null];
-const ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, SWORD_ITEM, AXE_ITEM, FENCE_ITEM];
+const ATOMIC_FUSE = 4;
+const ATOMIC_RADIUS = 12;
+const ATOMIC_ITEM = new Item("Atomic Bomb", 8, "atomic-bomb-icon", 250, 1, 1, 0.6, (gl, size) => {
+  const vertices: number[] = [];
+  appendBox(vertices, [-0.16, 0.11, -0.16], [0.16, 0.32, 0.16], [0.29, 0.12, 0.46]);
+  appendBox(vertices, [-0.09, 0.28, -0.09], [0.09, 0.4, 0.09], [0.73, 0.96, 1]);
+  for (let i = 0; i < 8; i += 1) {
+    const a = i * Math.PI / 4, x = Math.cos(a) * size * 0.48, z = Math.sin(a) * size * 0.48;
+    appendBox(vertices, [x - 0.045, -0.05, z - 0.045], [x + 0.045, 0.05, z + 0.045], [0.81, 0.53, 1]);
+  }
+  return makeSphere(gl, size / 2, [0.43, 0.17, 0.71], vertices);
+});
+const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, SWORD_ITEM, AXE_ITEM, FENCE_ITEM, ATOMIC_ITEM];
+const ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GREEN_BLOCK_ITEM, BOMB_ITEM, RIFLE_ITEM, SWORD_ITEM, AXE_ITEM, FENCE_ITEM, ATOMIC_ITEM];
 const itemByName = (name: string | null): Item | null => ITEM_CATALOG.find((item) => item.name === name) ?? null;
 
-function makeStarburst(gl: WebGLRenderingContext): Mesh {
+function makeStarburst(gl: WebGLRenderingContext, gold: Vec3 = [1, 0.83, 0.27], orange: Vec3 = [1, 0.39, 0.12]): Mesh {
   const vertices: number[] = [];
-  const gold: Vec3 = [1, 0.83, 0.27], orange: Vec3 = [1, 0.39, 0.12];
   for (let i = 0; i < 32; i += 1) {
     const a = i * Math.PI / 16, b = (i + 1) * Math.PI / 16;
     const point = (angle: number, r: number, y: number): Vec3 => [Math.cos(angle) * r, y, Math.sin(angle) * r];
@@ -1110,17 +1121,18 @@ export default function GrasslandsGame() {
       tokenPosition.splice(0, 3, mobPosition[0], 0.5, mobPosition[2]);
     };
     const starburstMesh = makeStarburst(gl);
-    const bombs: Array<{ position: Vec3; velocity: Vec3; fuse: number; airTime: number }> = [];
-    const bursts: Array<{ position: Vec3; age: number }> = [];
+    const atomicBurstMesh = makeStarburst(gl, [0.82, 0.67, 1], [0.52, 0.21, 1]);
+    const bombs: Array<{ item: Item; position: Vec3; velocity: Vec3; fuse: number; airTime: number }> = [];
+    const bursts: Array<{ position: Vec3; age: number; atomic: boolean }> = [];
     const burstDuration = 0.48;
     const bombRadius = BOMB_ITEM.size / 2;
-    const throwBomb = () => {
+    const throwBomb = (item: Item) => {
       if (bombs.length >= 8) { setPlacedItemStatus("Wait for a bomb to detonate"); return; }
       const lift = 3.8 + 6 * Math.sin(pitch);
       // Solve for touchdown, then cap horizontal travel for this launch height.
       const airTime = (lift + Math.sqrt(lift * lift + 2 * GRAVITY * Math.max(0, position[1] - bombRadius))) / GRAVITY;
       const speed = Math.cos(pitch) * Math.min(18, THROW_RANGE / Math.max(0.001, airTime));
-      bombs.push({ position: [...position], velocity: [Math.cos(yaw) * speed, lift, Math.sin(yaw) * speed], fuse: BOMB_FUSE, airTime });
+      bombs.push({ item, position: [...position], velocity: [Math.cos(yaw) * speed, lift, Math.sin(yaw) * speed], fuse: item === ATOMIC_ITEM ? ATOMIC_FUSE : BOMB_FUSE, airTime });
       setPlacedItemStatus(null);
     };
     const itemGap = (point: Vec3, placed: PlacedItem) => {
@@ -1250,29 +1262,32 @@ export default function GrasslandsGame() {
         bomb.fuse -= dt;
         if (bomb.fuse > 0) continue;
         bombs.splice(i, 1);
-        bursts.push({ position: bomb.position, age: 0 });
+        const atomic = bomb.item === ATOMIC_ITEM;
+        const radius = atomic ? ATOMIC_RADIUS : BLAST_RADIUS;
+        bursts.push({ position: bomb.position, age: 0, atomic });
         const hits: string[] = [];
         let objectsHit = 0;
         for (let j = placedItems.length - 1; j >= 0; j -= 1) {
           const placed = placedItems[j];
-          if (itemGap(bomb.position, placed) > BLAST_RADIUS) continue;
+          if (itemGap(bomb.position, placed) > radius) continue;
           objectsHit += 1;
-          placed.durability -= BOMB_ITEM.damage;
+          placed.durability -= bomb.item.damage;
           if (placed.durability <= 0) placedItems.splice(j, 1);
         }
         if (objectsHit) hits.push(`${objectsHit} placed object${objectsHit === 1 ? '' : 's'} hit`);
-        if (mobAlive && mobGap(bomb.position) <= BLAST_RADIUS) {
-          mobHealth -= BOMB_ITEM.damage;
+        if (mobAlive && mobGap(bomb.position) <= radius) {
+          mobHealth -= bomb.item.damage;
           if (mobHealth <= 0) defeatMob();
           hits.push(mobAlive ? 'mob hit' : 'mob defeated');
         }
-        if (flyerHealth > 0 && flyerGap(bomb.position) <= BLAST_RADIUS) {
-          flyerHealth = Math.max(0, flyerHealth - BOMB_ITEM.damage);
+        if (flyerHealth > 0 && flyerGap(bomb.position) <= radius) {
+          flyerHealth = Math.max(0, flyerHealth - bomb.item.damage);
           if (flyerHealth === 0) { flyerRespawnIn = 15; setDiveWarning(false); }
           hits.push(flyerHealth === 0 ? 'Superman driven off' : 'Superman hit');
         }
-        if (Math.hypot(bomb.position[0] - position[0], bomb.position[1] - position[1] + EYE_HEIGHT / 2, bomb.position[2] - position[2]) <= BLAST_RADIUS) damagePlayer(25);
-        if (hits.length) setPlacedItemStatus(`Starburst: ${hits.join(', ')}`);
+        if (Math.hypot(bomb.position[0] - position[0], bomb.position[1] - position[1] + EYE_HEIGHT / 2, bomb.position[2] - position[2]) <= radius) damagePlayer(atomic ? 75 : 25);
+        if (hits.length) setPlacedItemStatus(`${atomic ? 'Atomic blast' : 'Starburst'}: ${hits.join(', ')}`);
+        else if (atomic) setPlacedItemStatus('Atomic Bomb detonated');
       }
     };
 
@@ -1489,8 +1504,8 @@ export default function GrasslandsGame() {
           captureMouse();
           return;
         }
-        if (equippedItem === BOMB_ITEM) {
-          if (stateReady) { punchStartedAt = performance.now(); throwBomb(); }
+        if (equippedItem === BOMB_ITEM || equippedItem === ATOMIC_ITEM) {
+          if (stateReady) { punchStartedAt = performance.now(); throwBomb(equippedItem); }
           else setPlacedItemStatus("Loading world…");
           captureMouse();
           return;
@@ -1906,14 +1921,14 @@ export default function GrasslandsGame() {
         gl.uniformMatrix4fv(modelLocation, false, model);
         drawMesh(gl, mesh);
       };
-      const bombModel = itemModels.get(BOMB_ITEM);
-      if (bombModel) for (const bomb of bombs) {
-        const elapsed = BOMB_FUSE - bomb.fuse;
-        drawScaled(bombModel, bomb.position, 1 + 0.16 * Math.sin(4 * elapsed + 2 * elapsed * elapsed) ** 2);
+      for (const bomb of bombs) {
+        const elapsed = (bomb.item === ATOMIC_ITEM ? ATOMIC_FUSE : BOMB_FUSE) - bomb.fuse;
+        drawScaled(getItemModel(bomb.item), bomb.position, 1 + 0.16 * Math.sin(4 * elapsed + 2 * elapsed * elapsed) ** 2);
       }
       for (const burst of bursts) {
         const progress = burst.age / burstDuration;
-        drawScaled(starburstMesh, burst.position, BLAST_RADIUS * (1 - 0.94 * (1 - progress) ** 2));
+        const radius = burst.atomic ? ATOMIC_RADIUS : BLAST_RADIUS;
+        drawScaled(burst.atomic ? atomicBurstMesh : starburstMesh, burst.position, radius * (1 - 0.94 * (1 - progress) ** 2));
       }
       const suitPose = translationRotationYMatrix(...flyer, Math.atan2(position[0] - flyer[0], position[2] - flyer[2]));
       const lean = flight === "dive" ? 1.05 : 0.32;
@@ -2012,6 +2027,7 @@ export default function GrasslandsGame() {
       stopped = true;
       if (tracer) gl.deleteBuffer(tracer.buffer);
       gl.deleteBuffer(starburstMesh.buffer);
+      gl.deleteBuffer(atomicBurstMesh.buffer);
       gl.deleteBuffer(supermanMesh.buffer);
       gl.deleteBuffer(godMesh.buffer);
       gl.deleteBuffer(mobMesh.buffer);
@@ -2038,6 +2054,7 @@ export default function GrasslandsGame() {
       <style>{`.game-shell i.steel-sword-icon{display:inline-block;width:28px;height:28px;flex-shrink:0;border-radius:0;background:linear-gradient(135deg,#e3f3ff 0 53%,#dba843 54% 68%,#8f512b 69%);clip-path:polygon(96% 4%,88% 32%,48% 72%,58% 82%,49% 91%,37% 79%,20% 96%,5% 83%,23% 66%,12% 55%,21% 46%,32% 57%,72% 17%)}`}</style>
       <style>{`.game-shell i.iron-axe-icon{display:inline-block;width:28px;height:28px;flex-shrink:0;border-radius:0;background:linear-gradient(135deg,#e3eff5 0 47%,#778c99 48% 55%,#92552e 56%);clip-path:polygon(8% 28%,38% 3%,59% 19%,69% 9%,82% 22%,71% 33%,65% 59%,51% 53%,19% 97%,5% 86%,41% 42%)}`}</style>
       <style>{`.game-shell i.wood-fence-icon{display:inline-block;width:28px;height:28px;flex-shrink:0;border-radius:0;background:linear-gradient(125deg,#efb777,#986035 62%,#57341e);clip-path:polygon(0 14%,12% 0,24% 14%,24% 30%,76% 30%,76% 14%,88% 0,100% 14%,100% 100%,76% 100%,76% 78%,24% 78%,24% 100%,0 100%,0 62%,76% 62%,76% 46%,0 46%)}`}</style>
+      <style>{`.game-shell i.atomic-bomb-icon{display:inline-block;width:26px;height:28px;flex-shrink:0;border-radius:0;background:radial-gradient(circle at 37% 43%,#edcbff,transparent 24%),linear-gradient(180deg,#b6ffff 0 17%,#8e49c8 18% 47%,#d99cff 48% 58%,#4d227e 59%);clip-path:polygon(36% 0,64% 0,64% 21%,86% 32%,100% 54%,93% 78%,73% 96%,27% 96%,7% 78%,0 54%,14% 32%,36% 21%)}`}</style>
       {!error && !paused && !chatOpen && !inventoryOpen && health > 0 && <div className="crosshair" aria-hidden="true" />}
       {!error && <div className="online-counter"><i />{onlinePlayers} online</div>}
       {!error && !chatOpen && (
@@ -2130,6 +2147,8 @@ export default function GrasslandsGame() {
             <span>Click to swing · <b>{SWORD_REACH}m</b> reach</span><span>Damage <b>{SWORD_ITEM.damage} per hit</b></span>
           </> : selectedItem === RIFLE_ITEM ? <>
             <span>Click to fire</span><span>Damage <b>{RIFLE_ITEM.damage} per hit</b></span>
+          </> : selectedItem === ATOMIC_ITEM ? <>
+            <span>Click to throw · back away before it goes off</span><span>Fuse <b>{ATOMIC_FUSE}s</b></span><span>Blast <b>{ATOMIC_RADIUS}m</b></span><span>Damage <b>{ATOMIC_ITEM.damage}</b></span>
           </> : selectedItem === BOMB_ITEM ? <>
             <span>Click to throw · up to <b>{THROW_RANGE}m</b></span><span>Fuse <b>{BOMB_FUSE}s</b></span><span>Blast <b>{BLAST_RADIUS}m</b></span><span>Damage <b>{BOMB_ITEM.damage}</b></span>
           </> : <>
@@ -2152,7 +2171,7 @@ export default function GrasslandsGame() {
         <div className="interaction-hint"><kbd>F</kbd> · Ask God for a blessing</div>
       )}
       {nearComputer && !paused && !chatOpen && !error && (
-        <div className="interaction-hint">{(selectedItem === BOMB_ITEM || selectedItem === RIFLE_ITEM || selectedItem === SWORD_ITEM || selectedItem === AXE_ITEM) ? "Switch slots to use the computer" : "Click the computer to use ChatGPT"}</div>
+        <div className="interaction-hint">{(selectedItem === ATOMIC_ITEM || selectedItem === BOMB_ITEM || selectedItem === RIFLE_ITEM || selectedItem === SWORD_ITEM || selectedItem === AXE_ITEM) ? "Switch slots to use the computer" : "Click the computer to use ChatGPT"}</div>
       )}
       {paused && !error && (
         <button type="button" className="pause-screen" onClick={resumeGame}>
