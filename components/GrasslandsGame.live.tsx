@@ -483,8 +483,10 @@ const STONE_BLOCK = new Item("Stone Block", 3, "stone-block", 4, 2, 30, 1,
   (gl, size) => makeVoxelBlock(gl, size, [0.47, 0.49, 0.5], [0.59, 0.61, 0.62]));
 const isVoxelBlock = (item: Item): boolean => item === GRASS_BLOCK || item === STONE_BLOCK;
 
-const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GRASS_BLOCK, STONE_BLOCK, null, null, null, null, null];
-const ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GRASS_BLOCK, STONE_BLOCK];
+const ROCKET_LAUNCHER = new Item("Rocket Launcher", 4, "rocket-launcher", 16, 1, 1, 0.9,
+  (gl, size) => makeBox(gl, [-0.14, -0.14, -size / 2], [0.14, 0.14, size / 2], [0.24, 0.5, 0.31]));
+const HOTBAR_ITEMS: Array<Item | null> = [null, RED_SPHERE_ITEM, GRASS_BLOCK, STONE_BLOCK, ROCKET_LAUNCHER, null, null, null, null];
+const ITEM_CATALOG: Item[] = [RED_SPHERE_ITEM, GRASS_BLOCK, STONE_BLOCK, ROCKET_LAUNCHER];
 const itemByName = (name: string | null): Item | null => ITEM_CATALOG.find((item) => item.name === name) ?? null;
 
 function makeBox(gl: WebGLRenderingContext, minimum: Vec3, maximum: Vec3, color: Vec3): Mesh {
@@ -882,6 +884,10 @@ export default function GrasslandsGame() {
     let previousTime = performance.now();
     let pointerWasLocked = false;
     let punchStartedAt = Number.NEGATIVE_INFINITY;
+    const rocketMesh = makeSphere(gl, 0.13, [1, 0.57, 0.08]);
+    const blastMesh = makeSphere(gl, 1, [1, 0.32, 0.05]);
+    let rocket: { position: Vec3; direction: Vec3; remaining: number } | null = null;
+    let blast: { position: Vec3; remaining: number } | null = null;
     let wasNearComputer = false;
     let fallbackMouseX: number | null = null;
     let fallbackMouseY: number | null = null;
@@ -1077,6 +1083,13 @@ export default function GrasslandsGame() {
         }
 
         const equippedItem = hotbarItemsRef.current[selectedSlotRef.current];
+        if (equippedItem === ROCKET_LAUNCHER) {
+          if (!rocket && !blast) {
+            rocket = { position: [...position], direction: [Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch), Math.sin(yaw) * Math.cos(pitch)], remaining: 32 };
+          }
+          captureMouse();
+          return;
+        }
         punchStartedAt = performance.now();
         if (hitNetworkPlayer(2.8, equippedItem?.damage ?? 4)) { captureMouse(); return; }
 
@@ -1386,6 +1399,47 @@ export default function GrasslandsGame() {
           }
         }
 
+        if (blast) {
+          blast.remaining -= deltaTime;
+          if (blast.remaining <= 0) blast = null;
+        }
+        if (rocket) {
+          const shot = rocket;
+          const groundDistance = shot.direction[1] < 0 ? -shot.position[1] / shot.direction[1] : Infinity;
+          let impact = Math.min(shot.remaining, groundDistance);
+          const testHit = (center: Vec3, radius: number) => {
+            const inside = Math.max(...subtract(shot.position, center).map(Math.abs)) <= radius;
+            const distance = inside ? 0 : voxelHitDistance(shot.position, shot.direction, center, radius);
+            if (distance >= 0) impact = Math.min(impact, distance);
+          };
+          for (const placed of placedItems) testHit(placed.position, placed.item.size / 2);
+          if (mobAlive) testHit([mobPosition[0], 0.9, mobPosition[2]], 0.9);
+          for (const baddie of baddies) if (baddie.health > 0) testHit([baddie.position[0], 0.66, baddie.position[2]], 0.66);
+          const travel = Math.min(impact, deltaTime * 22);
+          const [x, y, z] = shot.position;
+          shot.position = [x + shot.direction[0] * travel, y + shot.direction[1] * travel, z + shot.direction[2] * travel];
+          shot.remaining -= travel;
+          if (travel === impact) {
+            const center = shot.position;
+            blast = { position: center, remaining: 0.24 };
+            rocket = null;
+            const inBlast = (target: Vec3) => Math.hypot(...subtract(target, center)) <= 2.4;
+            if (mobAlive && inBlast([mobPosition[0], 0.9, mobPosition[2]])) {
+              mobHealth = Math.max(0, mobHealth - ROCKET_LAUNCHER.damage);
+              if (mobHealth === 0) {
+                mobAlive = false;
+                tokenActive = true;
+                tokenPosition.splice(0, 3, mobPosition[0], 0.5, mobPosition[2]);
+              }
+            }
+            for (const baddie of baddies) {
+              if (baddie.health <= 0 || !inBlast([baddie.position[0], 0.66, baddie.position[2]])) continue;
+              baddie.health = Math.max(0, baddie.health - ROCKET_LAUNCHER.damage);
+              if (baddie.health === 0) baddie.respawn = 20;
+            }
+          }
+        }
+
         const tokenDistance = tokenActive
           ? Math.hypot(position[0] - tokenPosition[0], position[2] - tokenPosition[2])
           : Number.POSITIVE_INFINITY;
@@ -1547,6 +1601,18 @@ export default function GrasslandsGame() {
         drawMesh(gl, tokenLogoMesh);
       }
 
+      if (rocket) {
+        gl.uniformMatrix4fv(modelLocation, false, translationMatrix(...rocket.position));
+        drawMesh(gl, rocketMesh);
+      }
+      if (blast) {
+        const model = translationMatrix(...blast.position);
+        const scale = 0.25 + 2.15 * (1 - blast.remaining / 0.24);
+        model[0] = model[5] = model[10] = scale;
+        gl.uniformMatrix4fv(modelLocation, false, model);
+        drawMesh(gl, blastMesh);
+      }
+
       // Render the first-person hand in camera space so it stays on screen.
       const punchTime = Math.min(Math.max((time - punchStartedAt) / 240, 0), 1);
       const punchAmount = punchTime < 1 ? Math.sin(punchTime * Math.PI) : 0;
@@ -1589,6 +1655,8 @@ export default function GrasslandsGame() {
       gl.deleteBuffer(playerSkinMesh.buffer);
       gl.deleteBuffer(guideMesh.buffer);
       gl.deleteBuffer(handMesh.buffer);
+      gl.deleteBuffer(rocketMesh.buffer);
+      gl.deleteBuffer(blastMesh.buffer);
       for (const mesh of [gatePillar, gateBeam, gateField, gateGlint]) gl.deleteBuffer(mesh.buffer);
       gl.deleteBuffer(tokenMesh.buffer);
       gl.deleteBuffer(tokenLogoMesh.buffer);
@@ -1610,6 +1678,11 @@ export default function GrasslandsGame() {
         .inventory-catalog i.stone-block, .inventory-grid i.stone-block, .inventory-hotbar i.stone-block, i.hotbar-item-icon.stone-block {
           display: inline-block; width: 20px; height: 20px; flex: 0 0 20px; border-radius: 1px;
           box-shadow: inset 2px 2px #ffffff38, inset -3px -3px #0005;
+        }
+        .inventory-catalog i.rocket-launcher, .inventory-grid i.rocket-launcher, .inventory-hotbar i.rocket-launcher, i.hotbar-item-icon.rocket-launcher {
+          display: inline-block; width: 20px; height: 20px; flex: 0 0 20px;
+          background: linear-gradient(90deg, #f9a043 0 20%, #64894d 20% 82%, #344c31 82%) center / 100% 48% no-repeat;
+          transform: rotate(-25deg);
         }
         .game-shell i.grass-block { background: linear-gradient(#69a83d 0 32%, #785236 32%); }
         .game-shell i.stone-block { background: repeating-linear-gradient(135deg, #969b9e 0 4px, #737b81 4px 7px, #868d90 7px 11px); }
@@ -1672,6 +1745,7 @@ export default function GrasslandsGame() {
       {!error && selectedItem && (
         <div className="item-stats" aria-label={`${selectedItem.name} attributes`}>
           <strong>{selectedItem.name}</strong>
+          {selectedItem === ROCKET_LAUNCHER && <span>Left-click to fire</span>}
           <span>Damage <b>{selectedItem.damage}</b></span>
           <span>Strength <b>{selectedItem.strength}</b></span>
           <span>Durability <b>{selectedItem.maxDurability} each</b></span>
