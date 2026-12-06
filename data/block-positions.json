@@ -261,7 +261,43 @@
         6.5
       ],
       "durability": 30
+    },
+    {
+      "item": "Stone Block",
+      "position": [
+        9.5,
+        0.5,
+        6.5
+      ],
+      "durability": 30
+    },
+    {
+      "item": "Stone Block",
+      "position": [
+        9.5,
+        1.5,
+        6.5
+      ],
+      "durability": 30
+    },
+    {
+      "item": "Stone Block",
+      "position": [
+        8.5,
+        0.5,
+        6.5
+      ],
+      "durability": 30
+    },
+    {
+      "item": "Stone Block",
+      "position": [
+        8.5,
+        1.5,
+        6.5
+      ],
+      "durability": 30
     }
   ],
-  "updatedAt": "2026-12-06T00:55:22.114Z"
+  "updatedAt": "2026-12-06T00:55:25.235Z"
 }
