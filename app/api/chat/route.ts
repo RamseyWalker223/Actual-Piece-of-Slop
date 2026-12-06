@@ -78,6 +78,25 @@ async function commitProductionPatch(patch: GeneratedPatch, updated: string, sha
   return data.commit?.sha || "committed";
 }
 
+export async function GET() {
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) return Response.json({ configured: false, authenticated: false, canPush: false });
+  const headers = { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}`, "X-GitHub-Api-Version": "2026-03-10" };
+  const [userResponse, repositoryResponse] = await Promise.all([
+    fetch("https://api.github.com/user", { headers, cache: "no-store" }),
+    fetch(`https://api.github.com/repos/${githubRepository}`, { headers, cache: "no-store" }),
+  ]);
+  const user = await userResponse.json() as { login?: string };
+  const repository = await repositoryResponse.json() as { permissions?: { push?: boolean } };
+  return Response.json({
+    configured: true,
+    authenticated: userResponse.ok,
+    login: userResponse.ok ? user.login ?? null : null,
+    repositoryAccessible: repositoryResponse.ok,
+    canPush: repositoryResponse.ok && repository.permissions?.push === true,
+  });
+}
+
 export async function POST(request: Request) {
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return Response.json({ error: "Add OPENAI_API_KEY to .env.local, then restart the development server." }, { status: 503 });
