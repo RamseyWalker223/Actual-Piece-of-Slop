@@ -341,7 +341,7 @@
         0.5,
         0.5
       ],
-      "durability": 25
+      "durability": 30
     },
     {
       "item": "Stone Block",
@@ -359,7 +359,7 @@
         0.5,
         2.5
       ],
-      "durability": 10
+      "durability": 20
     },
     {
       "item": "Grass Block",
@@ -398,5 +398,5 @@
       "durability": 20
     }
   ],
-  "updatedAt": "2026-12-06T01:08:10.837Z"
+  "updatedAt": "2026-12-06T01:08:12.904Z"
 }
