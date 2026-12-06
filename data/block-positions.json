@@ -1,15 +1,5 @@
 {
   "version": 1,
-  "blocks": [
-    {
-      "item": "Red Sphere",
-      "position": [
-        4.5,
-        0.5,
-        1.5
-      ],
-      "durability": 77
-    }
-  ],
-  "updatedAt": "2026-12-06T00:49:58.628Z"
+  "blocks": [],
+  "updatedAt": "2026-12-06T00:50:01.259Z"
 }
