@@ -999,6 +999,28 @@ export default function GrasslandsGame() {
       return uploadMesh(gl, null, vertices, gl.TRIANGLES);
     })();
     const supermanLaser = uploadMesh(gl, null, [0, 0, 0, 1, 0.1, 0.14, 0, 0, 1, 1, 0.45, 0.35], gl.LINES);
+    const god = { position: [7, 4, -9] as Vec3, health: 30, heading: 0 };
+    const godMesh = (() => {
+      const vertices: number[] = [];
+      const gold: Vec3 = [1, 0.78, 0.2];
+      appendBox(vertices, [-0.37, 0, -0.24], [0.37, 1.25, 0.24], [0.92, 0.9, 0.98]);
+      appendBox(vertices, [-0.38, 0.68, -0.25], [0.38, 0.84, 0.25], gold);
+      appendBox(vertices, [-0.23, 1.25, -0.19], [0.23, 1.73, 0.19], [0.89, 0.63, 0.42]);
+      appendBox(vertices, [-0.24, 1.24, 0.17], [0.24, 1.46, 0.25], [1, 0.98, 0.89]);
+      for (let i = 0; i < 16; i += 1) {
+        const angle = i * Math.PI / 8;
+        const x = Math.cos(angle) * 0.36, z = Math.sin(angle) * 0.36;
+        appendBox(vertices, [x - 0.077, 1.92, z - 0.077], [x + 0.077, 1.98, z + 0.077], gold);
+      }
+      return uploadMesh(gl, null, vertices, gl.TRIANGLES);
+    })();
+    const godBeam = uploadMesh(gl, null, [0, 0, 0, 1, 0.93, 0.53, 0, 0, 1, 1, 0.67, 0.08], gl.LINES);
+    let duelClock = 0;
+    let duelTurn = 0;
+    const duelCounterDamage = Math.random() < 0.5 ? 8 : 6;
+    let duelCooldown = 1.5;
+    let duelBeam: { start: Vec3; end: Vec3; golden: boolean; remaining: number } | null = null;
+    let duelAnnounced = false;
     const supermanEyes = (): Vec3 => [superman.position[0], superman.position[1] + 1.52, superman.position[2]];
     const damageSuperman = (damage: number) => {
       if (superman.health <= 0) return;
@@ -1659,7 +1681,52 @@ export default function GrasslandsGame() {
           void saveGameState();
         }
 
-        if (superman.health > 0) {
+        if (!isNether(position[0]) && Math.hypot(position[0], position[2] + 8) < 45) {
+          duelClock += deltaTime;
+          if (duelBeam) {
+            duelBeam.remaining -= deltaTime;
+            if (duelBeam.remaining <= 0) duelBeam = null;
+          }
+          const angle = duelClock * 0.85;
+          if (god.health > 0) {
+            god.position = [Math.cos(angle) * 7, 4 + Math.sin(angle * 2), -8 + Math.sin(angle) * 7];
+            god.heading = superman.health > 0
+              ? Math.atan2(superman.position[0] - god.position[0], superman.position[2] - god.position[2])
+              : -angle;
+          }
+          if (god.health > 0 && superman.health > 0) {
+            if (!duelAnnounced) {
+              duelAnnounced = true;
+              setPlacedItemStatus('God and Superman are dueling above the grasslands!');
+            }
+            superman.position = [-Math.cos(angle) * 5, 3.2 - Math.sin(angle * 2), -8 - Math.sin(angle) * 5];
+            superman.heading = Math.atan2(god.position[0] - superman.position[0], god.position[2] - superman.position[2]);
+            duelCooldown -= deltaTime;
+            if (duelCooldown <= 0) {
+              duelCooldown = 1.15;
+              const golden = duelTurn++ % 2 === 0;
+              const godCenter: Vec3 = [god.position[0], god.position[1] + 1.1, god.position[2]];
+              const superCenter: Vec3 = [superman.position[0], superman.position[1] + 1.1, superman.position[2]];
+              duelBeam = { start: golden ? godCenter : supermanEyes(), end: golden ? superCenter : godCenter, golden, remaining: 0.22 };
+              if (golden) {
+                damageSuperman(5 + (duelTurn > 4 ? 4 : 0));
+                if (superman.health === 0) setPlacedItemStatus('God defeated Superman! Walk over the fallen Red Sphere to collect it.');
+              } else {
+                god.health = Math.max(0, god.health - duelCounterDamage);
+                playSound('hit');
+                if (god.health === 0) {
+                  placedItems.push({ item: RED_SPHERE_ITEM, position: [god.position[0], 0.5, god.position[2]], durability: RED_SPHERE_ITEM.maxDurability, metadata: { collectible: true } });
+                  void saveGameState();
+                  setPlacedItemStatus('Superman defeated God! Walk over the fallen Red Sphere to collect it.');
+                } else {
+                  setPlacedItemStatus(`God: ${god.health}/30 · Superman: ${superman.health}/32`);
+                }
+              }
+            }
+          }
+        }
+
+        if (superman.health > 0 && god.health <= 0) {
           superman.beam = Math.max(0, superman.beam - deltaTime);
           const nearby = Math.hypot(...subtract(position, superman.position)) < 18;
           if (!superman.aim) {
@@ -1861,6 +1928,16 @@ export default function GrasslandsGame() {
         );
         drawMesh(gl, itemModel);
       }
+      if (!inNether && god.health > 0) {
+        gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(...god.position, god.heading));
+        drawMesh(gl, godMesh);
+      }
+      if (!inNether && duelBeam) {
+        const model = translationMatrix(...duelBeam.start);
+        [model[8], model[9], model[10]] = subtract(duelBeam.end, duelBeam.start);
+        gl.uniformMatrix4fv(modelLocation, false, model);
+        drawMesh(gl, duelBeam.golden ? godBeam : supermanLaser);
+      }
       if (superman.health > 0 && !inNether) {
         gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(...superman.position, superman.heading));
         drawMesh(gl, supermanMesh);
@@ -1969,6 +2046,8 @@ export default function GrasslandsGame() {
       gl.deleteBuffer(baddieEyeMesh.buffer);
       gl.deleteBuffer(supermanMesh.buffer);
       gl.deleteBuffer(supermanLaser.buffer);
+      gl.deleteBuffer(godMesh.buffer);
+      gl.deleteBuffer(godBeam.buffer);
       gl.deleteBuffer(playerSkinMesh.buffer);
       gl.deleteBuffer(guideMesh.buffer);
       gl.deleteBuffer(handMesh.buffer);
