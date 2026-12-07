@@ -189,7 +189,19 @@
         3.5
       ],
       "durability": 20
+    },
+    {
+      "item": "Red Sphere",
+      "position": [
+        4.771589232066303,
+        0.5,
+        -9.493966599502452
+      ],
+      "durability": 80,
+      "metadata": {
+        "collectible": true
+      }
     }
   ],
-  "updatedAt": "2026-12-07T14:44:49.493Z"
+  "updatedAt": "2026-12-07T14:45:01.634Z"
 }
