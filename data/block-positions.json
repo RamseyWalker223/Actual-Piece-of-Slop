@@ -101,51 +101,6 @@
       "durability": 20
     },
     {
-      "item": "Grass Block",
-      "position": [
-        0.5,
-        0.5,
-        0.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        0.5,
-        0.5,
-        1.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -0.5,
-        0.5,
-        1.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -0.5,
-        0.5,
-        2.5
-      ],
-      "durability": 20
-    },
-    {
-      "item": "Grass Block",
-      "position": [
-        -0.5,
-        0.5,
-        3.5
-      ],
-      "durability": 20
-    },
-    {
       "item": "Red Sphere",
       "position": [
         4.771589232066303,
@@ -158,5 +113,5 @@
       }
     }
   ],
-  "updatedAt": "2026-12-07T14:45:07.473Z"
+  "updatedAt": "2026-12-07T14:45:10.475Z"
 }
