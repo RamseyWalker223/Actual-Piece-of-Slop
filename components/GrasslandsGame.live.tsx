@@ -1022,12 +1022,16 @@ export default function GrasslandsGame() {
     let duelBeam: { start: Vec3; end: Vec3; golden: boolean; remaining: number } | null = null;
     let duelAnnounced = false;
     const supermanEyes = (): Vec3 => [superman.position[0], superman.position[1] + 1.52, superman.position[2]];
+    const dropCreatureTokens = ([x, , z]: Vec3) => {
+      placedItems.push({ item: RED_SPHERE_ITEM, position: [x, 0.5, z], durability: RED_SPHERE_ITEM.maxDurability, metadata: { collectible: true, tokenReward: runtimeConfigRef.current.tokenReward } });
+      void saveGameState();
+    };
     const damageSuperman = (damage: number) => {
       if (superman.health <= 0) return;
       superman.health = Math.max(0, superman.health - damage);
       if (superman.health === 0) {
         placedItems.push({ item: RED_SPHERE_ITEM, position: [superman.position[0], 0.5, superman.position[2]], durability: RED_SPHERE_ITEM.maxDurability, metadata: { collectible: true } });
-        void saveGameState();
+        dropCreatureTokens(superman.position);
       }
       playSound('hit');
       setPlacedItemStatus(superman.health ? `Superman: ${superman.health}/32 health` : 'Superman defeated! Walk over the Red Sphere to collect it.');
@@ -1325,7 +1329,10 @@ export default function GrasslandsGame() {
         if (targetBaddie) {
           playSound('hit');
           targetBaddie.health = Math.max(0, targetBaddie.health - (equippedItem?.damage ?? 4));
-          if (targetBaddie.health === 0) targetBaddie.respawn = 20;
+          if (targetBaddie.health === 0) {
+            targetBaddie.respawn = 20;
+            dropCreatureTokens(targetBaddie.position);
+          }
           setPlacedItemStatus(targetBaddie.health ? `Baddie: ${targetBaddie.health}/12 health` : "Baddie defeated!");
           captureMouse();
           return;
@@ -1671,13 +1678,21 @@ export default function GrasslandsGame() {
           }
         }
 
-        for (let index = placedItems.length - 1; index >= 0 && inventoryItemsRef.current.length < 27; index -= 1) {
+        for (let index = placedItems.length - 1; index >= 0; index -= 1) {
           const drop = placedItems[index];
           if (drop.metadata?.collectible !== true || Math.hypot(position[0] - drop.position[0], position[1] - EYE_HEIGHT - drop.position[1], position[2] - drop.position[2]) > 1) continue;
-          updateInventory([...inventoryItemsRef.current, drop.item]);
+          const reward = drop.metadata.tokenReward;
+          if (typeof reward === 'number' && Number.isFinite(reward) && reward >= 0) {
+            tokenCountRef.current += reward;
+            setTokenCount(tokenCountRef.current);
+            setPlacedItemStatus(`Collected ${reward} API tokens`);
+          } else {
+            if (inventoryItemsRef.current.length >= 27) continue;
+            updateInventory([...inventoryItemsRef.current, drop.item]);
+            setPlacedItemStatus(`Collected ${drop.item.name}`);
+          }
           placedItems.splice(index, 1);
           playSound('pickup');
-          setPlacedItemStatus(`Collected ${drop.item.name}`);
           void saveGameState();
         }
 
@@ -1716,7 +1731,7 @@ export default function GrasslandsGame() {
                 playSound('hit');
                 if (god.health === 0) {
                   placedItems.push({ item: RED_SPHERE_ITEM, position: [god.position[0], 0.5, god.position[2]], durability: RED_SPHERE_ITEM.maxDurability, metadata: { collectible: true } });
-                  void saveGameState();
+                  dropCreatureTokens(god.position);
                   setPlacedItemStatus('Superman defeated God! Walk over the fallen Red Sphere to collect it.');
                 } else {
                   setPlacedItemStatus(`God: ${god.health}/30 · Superman: ${superman.health}/32`);
@@ -1798,7 +1813,10 @@ export default function GrasslandsGame() {
             for (const baddie of baddies) {
               if (baddie.health <= 0 || !inBlast([baddie.position[0], 0.66, baddie.position[2]])) continue;
               baddie.health = Math.max(0, baddie.health - ROCKET_LAUNCHER.damage);
-              if (baddie.health === 0) baddie.respawn = 20;
+              if (baddie.health === 0) {
+                baddie.respawn = 20;
+                dropCreatureTokens(baddie.position);
+              }
             }
           }
         }
@@ -1918,6 +1936,14 @@ export default function GrasslandsGame() {
         drawMesh(gl, tokenMesh); drawMesh(gl, tokenLogoMesh);
       }
       for (const placedItem of placedItems) {
+        const reward = placedItem.metadata?.tokenReward;
+        if (placedItem.metadata?.collectible === true && typeof reward === 'number' && Number.isFinite(reward) && reward >= 0) {
+          const [x, y, z] = placedItem.position;
+          gl.uniformMatrix4fv(modelLocation, false, translationRotationYMatrix(x, y + 0.4 + Math.sin(time * 0.004) * 0.1, z, time * 0.002));
+          drawMesh(gl, tokenMesh);
+          drawMesh(gl, tokenLogoMesh);
+          continue;
+        }
         const itemModel = getItemModel(placedItem.item);
         gl.uniformMatrix4fv(
           modelLocation,
