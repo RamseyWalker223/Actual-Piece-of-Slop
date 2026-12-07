@@ -100,10 +100,9 @@
       ],
       "durability": 80,
       "metadata": {
-        "collectible": true,
-        "tokenReward": 500
+        "collectible": true
       }
     }
   ],
-  "updatedAt": "2026-12-07T14:46:12.646Z"
+  "updatedAt": "2026-12-07T14:46:18.264Z"
 }
