@@ -390,7 +390,25 @@
         "collectible": true,
         "tokenReward": 500
       }
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        -5.5,
+        0.5,
+        -0.5
+      ],
+      "durability": 20
+    },
+    {
+      "item": "Grass Block",
+      "position": [
+        -5.5,
+        0.5,
+        0.5
+      ],
+      "durability": 20
     }
   ],
-  "updatedAt": "2026-12-15T02:22:51.251Z"
+  "updatedAt": "2026-12-15T02:22:55.508Z"
 }
