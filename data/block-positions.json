@@ -339,19 +339,6 @@
       }
     },
     {
-      "item": "Red Sphere",
-      "position": [
-        -2.378232177230544,
-        0.5,
-        -1.4163830828954467
-      ],
-      "durability": 80,
-      "metadata": {
-        "collectible": true,
-        "tokenReward": 500
-      }
-    },
-    {
       "item": "Grass Block",
       "position": [
         6.5,
@@ -410,5 +397,5 @@
       "durability": 20
     }
   ],
-  "updatedAt": "2026-12-15T02:22:55.508Z"
+  "updatedAt": "2026-12-15T02:23:43.419Z"
 }
